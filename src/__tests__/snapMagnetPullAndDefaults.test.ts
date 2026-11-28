@@ -764,8 +764,9 @@ describe('Canvas libre par défaut, magnétisme drag, état en traction & repèr
     };
 
     const t1 = stepEntities();
-    // startAttachedAtInit doit aligner et passer à st-attached SANS aucune parentMutation
+    // startAttachedAtInit doit aligner et passer à st-attached SANS aucune parentMutation ni événement snap
     expect(t1.snapParentMutations || []).toEqual([]);
+    expect(t1.snapEvents || []).toEqual([]);
     expect(curHead.parentId).toBeUndefined();
     expect(curHead.currentStateId).toBe('st-attached');
     expect(curHead.position.x).toBeCloseTo(200, 1);

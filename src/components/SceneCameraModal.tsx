@@ -56,11 +56,11 @@ export function SceneCameraModal({ onClose }: SceneCameraModalProps) {
   return (
     <div
       data-modal-open="true"
-      className="fixed inset-0 bg-slate-900/45 backdrop-blur-xs z-50 flex items-center justify-center p-4"
+      className="fixed inset-x-0 top-16 bottom-0 bg-slate-900/45 backdrop-blur-xs z-50 flex items-center justify-center px-3 sm:px-6 pb-4"
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+        className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-4xl h-full flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

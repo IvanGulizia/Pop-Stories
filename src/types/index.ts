@@ -361,6 +361,7 @@ export type ParticleAnchorPreset =
   | 'bottom_left'
   | 'bottom_right'
   | 'pivot';
+export type AnchorBoundsSource = 'visual' | 'collider';
 
 export interface CustomParticlePreset {
   id: string;
@@ -405,6 +406,7 @@ export interface ParticleEffectConfig {
   offsetX?: number;
   offsetY?: number;
   anchor?: ParticleAnchorPreset;
+  anchorBoundsSource?: AnchorBoundsSource;
   followRotation?: boolean;
   emissionShape?: ParticleEmissionShape;
   emissionRadius?: number;
@@ -460,6 +462,7 @@ export interface ParticleEmitterBehaviorConfig extends BaseBehaviorConfig {
   offsetX?: number;      // décalage X par rapport à l'ancre
   offsetY?: number;      // décalage Y par rapport à l'ancre
   anchor?: ParticleAnchorPreset;
+  anchorBoundsSource?: AnchorBoundsSource;
   followRotation?: boolean;
   emissionShape?: ParticleEmissionShape;
   emissionRadius?: number;
@@ -746,6 +749,8 @@ export interface SnapBehaviorConfig extends BaseBehaviorConfig {
   snapAlignment: SnapAlignmentMode;     // 'center' | 'anchor_offset' | 'edge_closest'
   sourceAnchor?: SnapAnchorPreset;      // point d'ancre sur l'objet snappé
   targetAnchor?: SnapAnchorPreset;      // point d'ancre sur la cible
+  sourceAnchorBounds?: AnchorBoundsSource; // 'visual' (boîte dessin) ou 'collider' (limites collider)
+  targetAnchorBounds?: AnchorBoundsSource; // 'visual' (boîte dessin) ou 'collider' (limites collider)
   customSourceAnchor?: Position;        // repère normalisé posé sur le canvas (source)
   customTargetAnchor?: Position;        // repère normalisé posé sur le canvas (cible)
   offsetX?: number;
@@ -1252,6 +1257,8 @@ export interface RuleAction {
   spawnReferenceEntityId?: EntityId;
   spawnReferenceEntityType?: EntityType;
   spawnReferenceTag?: string;
+  spawnReferenceAnchor?: SnapAnchorPreset; // point d'ancre sur la référence (centre, haut, bas...)
+  spawnReferenceAnchorBounds?: AnchorBoundsSource; // 'visual' (boîte dessin) | 'collider' (limites collider)
   spawnPosition?: Position;
   spawnAbsoluteCoords?: Position;
   spawnRandomScope?: 'canvas' | 'zone'; // 'canvas' = tout le canvas (défaut), 'zone' = zone rectangulaire
@@ -1290,6 +1297,7 @@ export interface RuleAction {
   particleOriginTag?: string;
   particleCoords?: Position;
   particleAnchor?: ParticleAnchorPreset;
+  particleAnchorBoundsSource?: AnchorBoundsSource;
   particleOffsetX?: number;
   particleOffsetY?: number;
   particleMatchOriginRotation?: boolean;
@@ -1397,6 +1405,8 @@ export interface RuleAction {
   snapAlignment?: SnapAlignmentMode;
   snapSourceAnchor?: SnapAnchorPreset;
   snapTargetAnchor?: SnapAnchorPreset;
+  snapSourceAnchorBounds?: AnchorBoundsSource;
+  snapTargetAnchorBounds?: AnchorBoundsSource;
   snapCustomSourceAnchor?: Position;
   snapCustomTargetAnchor?: Position;
   snapOffsetX?: number;

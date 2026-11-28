@@ -1,6 +1,7 @@
 import React from 'react';
 import { FolderOpen, MapPin, Paintbrush, Sliders, Sparkles } from 'lucide-react';
 import {
+  AnchorBoundsSource,
   CustomParticlePreset,
   ParticleAnchorPreset,
   ParticleColorMode,
@@ -144,6 +145,7 @@ export interface ParticleSummarySnapshot {
   directionMode?: ParticleDirectionMode;
   emissionShape?: ParticleEmissionShape;
   anchor?: ParticleAnchorPreset;
+  anchorBoundsSource?: AnchorBoundsSource;
   offsetX?: number;
   offsetY?: number;
   emitterDuration?: number;
@@ -390,6 +392,7 @@ export const ParticleInspectorSummary: React.FC<ParticleInspectorSummaryProps> =
           {mode === 'emitter' ? (
             <span className="px-1.5 py-0.5 rounded-md bg-slate-100">
               Ancre: {ANCHOR_LABELS[summary.anchor || 'center']}
+              {summary.anchorBoundsSource === 'collider' ? ' (Collider)' : ''}
               {(summary.offsetX || summary.offsetY)
                 ? ` (${summary.offsetX ?? 0}, ${summary.offsetY ?? 0})`
                 : ''}
@@ -402,6 +405,7 @@ export const ParticleInspectorSummary: React.FC<ParticleInspectorSummaryProps> =
                 : originMode === 'target'
                 ? formatRoleLabel('Cible touchée', targetHint)
                 : ORIGIN_LABELS[originMode] || originMode}
+              {originDraft?.particleAnchorBoundsSource === 'collider' ? ' (Collider)' : ''}
             </span>
           )}
           {timedDuration > 0 && (

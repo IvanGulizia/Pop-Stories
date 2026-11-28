@@ -1861,6 +1861,8 @@ export function WizardStep3Actions({
                 spawnReferenceEntityId: data.spawnReferenceEntityId,
                 spawnReferenceEntityType: data.spawnReferenceEntityType,
                 spawnReferenceTag: data.spawnReferenceTag,
+                spawnReferenceAnchor: data.spawnReferenceAnchor,
+                spawnReferenceAnchorBounds: data.spawnReferenceAnchorBounds,
                 spawnOffset: data.spawnOffset,
                 spawnPosition: data.spawnPosition,
                 spawnAbsoluteCoords: data.spawnAbsoluteCoords,
@@ -2199,6 +2201,7 @@ export function WizardStep3Actions({
                     ? activeWizard.particleCoords || { x: 300, y: 200 }
                     : undefined,
                 particleAnchor: activeWizard.particleAnchor,
+                particleAnchorBoundsSource: activeWizard.particleAnchorBoundsSource,
                 particleOffsetX: activeWizard.particleOffsetX,
                 particleOffsetY: activeWizard.particleOffsetY,
                 particleMatchOriginRotation: activeWizard.particleMatchOriginRotation,
@@ -2304,8 +2307,8 @@ export function WizardStep3Actions({
           onConfirm={(actionData) => completeWizardWithAction(actionData)}
           isRelational={isWizardRelational}
           isGlobal={isWizardGlobal}
-          subjectType={activeWizard.subjectType}
-          targetType={activeWizard.targetType}
+          subjectType={activeWizard.subjectType || ''}
+          targetType={activeWizard.targetType || ''}
           subjectHint={wizardSubjectHint}
           targetHint={wizardTargetHint}
           entities={entities}
@@ -2338,8 +2341,8 @@ export function WizardStep3Actions({
           onConfirm={(actionData) => completeWizardWithAction(actionData)}
           isRelational={isWizardRelational}
           isGlobal={isWizardGlobal}
-          subjectType={activeWizard.subjectType}
-          targetType={activeWizard.targetType}
+          subjectType={activeWizard.subjectType || ''}
+          targetType={activeWizard.targetType || ''}
           subjectHint={wizardSubjectHint}
           targetHint={wizardTargetHint}
           entities={entities}
@@ -2374,8 +2377,8 @@ export function WizardStep3Actions({
           onConfirm={(actionData) => completeWizardWithAction(actionData)}
           isRelational={isWizardRelational}
           isGlobal={isWizardGlobal}
-          subjectType={activeWizard.subjectType}
-          targetType={activeWizard.targetType}
+          subjectType={activeWizard.subjectType || ''}
+          targetType={activeWizard.targetType || ''}
           subjectHint={wizardSubjectHint}
           targetHint={wizardTargetHint}
           entities={entities}
@@ -2408,8 +2411,8 @@ export function WizardStep3Actions({
           onConfirm={(actionData) => completeWizardWithAction(actionData)}
           isRelational={isWizardRelational}
           isGlobal={isWizardGlobal}
-          subjectType={activeWizard.subjectType}
-          targetType={activeWizard.targetType}
+          subjectType={activeWizard.subjectType || ''}
+          targetType={activeWizard.targetType || ''}
           subjectHint={wizardSubjectHint}
           targetHint={wizardTargetHint}
           entities={entities}

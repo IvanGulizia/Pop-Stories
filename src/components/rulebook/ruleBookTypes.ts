@@ -23,6 +23,7 @@ import {
   SnapAlignmentMode,
   SnapAnchorPreset,
   SnapAttachBehavior,
+  AnchorBoundsSource,
   Entity,
   RuleTrigger,
 } from '../../types';
@@ -166,6 +167,16 @@ export function resolveWizardTargetHint(
   wizard: Pick<WizardData, 'triggerType' | 'targetMode' | 'targetId' | 'targetType' | 'targetTag'>,
   ctx: RuleEntityHintContext = {}
 ): string | undefined {
+  if (
+    !wizard.targetMode &&
+    !wizard.targetId &&
+    !wizard.targetType &&
+    !wizard.targetTag &&
+    wizard.triggerType !== 'target_arrived' &&
+    wizard.triggerType !== 'snap'
+  ) {
+    return ctx.fallbackLabel;
+  }
   const mode =
     wizard.targetMode ||
     (wizard.targetId
@@ -302,6 +313,7 @@ export type ActiveModal =
       particleOriginTag?: string;
       particleCoords?: Position;
       particleAnchor?: ParticleAnchorPreset;
+      particleAnchorBoundsSource?: AnchorBoundsSource;
       particleOffsetX?: number;
       particleOffsetY?: number;
       particleMatchOriginRotation?: boolean;
@@ -405,6 +417,8 @@ export type ActiveModal =
       snapAlignment?: SnapAlignmentMode;
       snapSourceAnchor?: SnapAnchorPreset;
       snapTargetAnchor?: SnapAnchorPreset;
+      snapSourceAnchorBounds?: AnchorBoundsSource;
+      snapTargetAnchorBounds?: AnchorBoundsSource;
       snapCustomSourceAnchor?: Position;
       snapCustomTargetAnchor?: Position;
       snapOffsetX?: number;
@@ -465,14 +479,14 @@ export interface WizardData {
   name: string;
   subjectMode?: SelectionMode;
   subjectId?: EntityId;
-  subjectType: EntityType;
+  subjectType?: EntityType;
   subjectTag?: string;
   subjectStateId?: string;
   triggerType: TriggerType;
   triggerPhase?: TriggerPhase;
   targetMode?: SelectionMode;
   targetId?: EntityId;
-  targetType: EntityType;
+  targetType?: EntityType;
   targetTag?: string;
   targetStateId?: string;
   actionType?: ActionType;
@@ -517,6 +531,7 @@ export interface WizardData {
   particleOriginTag?: string;
   particleCoords?: Position;
   particleAnchor?: ParticleAnchorPreset;
+  particleAnchorBoundsSource?: AnchorBoundsSource;
   particleOffsetX?: number;
   particleOffsetY?: number;
   particleMatchOriginRotation?: boolean;
@@ -646,6 +661,8 @@ export interface WizardData {
   snapAlignment?: SnapAlignmentMode;
   snapSourceAnchor?: SnapAnchorPreset;
   snapTargetAnchor?: SnapAnchorPreset;
+  snapSourceAnchorBounds?: AnchorBoundsSource;
+  snapTargetAnchorBounds?: AnchorBoundsSource;
   snapCustomSourceAnchor?: Position;
   snapCustomTargetAnchor?: Position;
   snapOffsetX?: number;

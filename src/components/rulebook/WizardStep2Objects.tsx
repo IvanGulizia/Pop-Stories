@@ -114,7 +114,9 @@ export function WizardStep2Objects({
                 ? `#${activeWizard.subjectTag || 'tag'}`
                 : activeWizard.subjectMode === 'instance'
                 ? entities[activeWizard.subjectId || '']?.name || 'Instance'
-                : getEntityObj(activeWizard.subjectType)?.name || activeWizard.subjectType || 'À choisir'}
+                : activeWizard.subjectType
+                ? getEntityObj(activeWizard.subjectType)?.name || activeWizard.subjectType
+                : 'Non défini'}
             </span>
           </button>
           <button
@@ -146,7 +148,9 @@ export function WizardStep2Objects({
                 ? `#${activeWizard.targetTag || 'tag'}`
                 : activeWizard.targetMode === 'instance'
                 ? entities[activeWizard.targetId || '']?.name || 'Instance'
-                : getEntityObj(activeWizard.targetType)?.name || activeWizard.targetType || 'À choisir'}
+                : activeWizard.targetType
+                ? getEntityObj(activeWizard.targetType)?.name || activeWizard.targetType
+                : 'Non défini'}
             </span>
           </button>
         </div>

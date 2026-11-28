@@ -578,6 +578,69 @@ export function SnapBehaviorControls({
           </div>
         )}
 
+        {(snapAlignment === 'anchor_offset' || snapAlignment === 'edge_closest') && (
+          <div className="grid grid-cols-2 gap-1.5 p-2 bg-slate-50 rounded-xl border border-slate-200">
+            <div>
+              <span className="text-[10px] font-bold text-slate-600 block mb-1">
+                {isReceptacle ? 'Mesure réceptacle' : 'Mesure objet'}
+              </span>
+              <div className="grid grid-cols-2 rounded-lg border border-slate-200 bg-white p-0.5 text-[10px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => update({ sourceAnchorBounds: 'visual' })}
+                  className={`py-0.5 rounded-md cursor-pointer transition-all ${
+                    (b.sourceAnchorBounds || 'visual') === 'visual'
+                      ? 'bg-cyan-600 text-white shadow-2xs'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  Dessin
+                </button>
+                <button
+                  type="button"
+                  onClick={() => update({ sourceAnchorBounds: 'collider' })}
+                  className={`py-0.5 rounded-md cursor-pointer transition-all ${
+                    b.sourceAnchorBounds === 'collider'
+                      ? 'bg-emerald-600 text-white shadow-2xs'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  Collider
+                </button>
+              </div>
+            </div>
+            <div>
+              <span className="text-[10px] font-bold text-slate-600 block mb-1">
+                {isReceptacle ? 'Mesure capturé' : 'Mesure cible'}
+              </span>
+              <div className="grid grid-cols-2 rounded-lg border border-slate-200 bg-white p-0.5 text-[10px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => update({ targetAnchorBounds: 'visual' })}
+                  className={`py-0.5 rounded-md cursor-pointer transition-all ${
+                    (b.targetAnchorBounds || 'visual') === 'visual'
+                      ? 'bg-indigo-600 text-white shadow-2xs'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  Dessin
+                </button>
+                <button
+                  type="button"
+                  onClick={() => update({ targetAnchorBounds: 'collider' })}
+                  className={`py-0.5 rounded-md cursor-pointer transition-all ${
+                    b.targetAnchorBounds === 'collider'
+                      ? 'bg-emerald-600 text-white shadow-2xs'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  Collider
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {snapAlignment === 'anchor_offset' && (
           <div className="space-y-2">
             <div className="grid grid-cols-2 gap-1.5">

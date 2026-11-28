@@ -9,7 +9,6 @@ import {
 import {
   EntityOption,
   WizardData,
-  formatRoleLabel,
   resolveWizardSubjectHint,
   resolveWizardTargetHint,
 } from './ruleBookTypes';
@@ -65,27 +64,34 @@ export function RuleCreationWizardModal({
     customArchetypes,
     availableEntityOptions,
     getEntityObj,
-    fallbackLabel: 'à choisir',
   });
   const wizardTargetHint = resolveWizardTargetHint(activeWizard, {
     entities,
     customArchetypes,
     availableEntityOptions,
     getEntityObj,
-    fallbackLabel: 'à choisir',
   });
+
+  const isStep1Main = activeWizard.step === 1 && (!activeWizard.actionSubStep || activeWizard.actionSubStep === 'main');
+  const isStep1Params =
+    activeWizard.step === 1 &&
+    (activeWizard.actionSubStep === 'config_event_params' || activeWizard.actionSubStep === 'key_picker');
+  const subjectHasMultiStates =
+    (activeWizard.subjectMode === 'type' || activeWizard.subjectMode === 'instance') &&
+    Object.keys(getEntityObj(activeWizard.subjectType)?.states || {}).length > 1;
+  const targetHasMultiStates =
+    (activeWizard.targetMode === 'type' || activeWizard.targetMode === 'instance') &&
+    Object.keys(getEntityObj(activeWizard.targetType)?.states || {}).length > 1;
 
   return (
     <div
       data-modal-open={isPickingSpawnOnCanvas ? undefined : 'true'}
-      className={`fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4 ${
+      className={`fixed inset-x-0 top-16 bottom-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center px-3 sm:px-6 pb-4 ${
         isPickingSpawnOnCanvas ? 'hidden' : ''
       }`}
     >
       <div
-        className={`bg-white rounded-3xl border border-slate-200 p-6 w-full shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-150 max-h-[92vh] flex flex-col overflow-hidden ${
-          activeWizard.step === 3 && isWizardRelational ? 'max-w-5xl' : 'max-w-4xl'
-        }`}
+        className="bg-white rounded-3xl border border-slate-200 p-5 w-full max-w-6xl h-full shadow-2xl space-y-3 animate-in fade-in zoom-in-95 duration-150 flex flex-col overflow-hidden"
       >
         {/* Header with Back Button */}
         <div className="border-b border-slate-100 pb-3 shrink-0 flex items-center justify-between">
@@ -158,30 +164,27 @@ export function RuleCreationWizardModal({
             )}
             <div>
               <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
-                <Zap className="w-5 h-5 text-amber-500" />
+                <Zap className="w-5 h-5 text-amber-500 shrink-0" />
                 <span>
                   {activeWizard.step === 1 &&
                     (activeWizard.actionSubStep === 'key_picker'
-                      ? 'Étape 1 : Quelle touche du clavier ?'
+                      ? '1. Condition — Choisir une touche'
                       : activeWizard.actionSubStep === 'config_event_params'
-                      ? 'Étape 1 : Paramètres de la condition'
-                      : 'Étape 1 : Quand la règle se déclenche-t-elle ? (Condition)')}
+                      ? '1. Condition — Paramètres'
+                      : '1. Quand la règle se déclenche-t-elle ?')}
                   {activeWizard.step === 2 &&
                     (isWizardGlobal
-                      ? 'Étape 2 : Portée globale'
+                      ? '2. Portée globale'
                       : wizardObjectPhase === 'target'
                       ? activeWizard.targetSubStep === 'choose_state'
-                        ? `Étape 2 : État requis de la Cible (${getEntityObj(activeWizard.targetType)?.name || activeWizard.targetType})`
-                        : 'Étape 2 : Quel objet Cible est touché / approché ?'
+                        ? `2. État requis${wizardTargetHint ? ` (${wizardTargetHint})` : ''}`
+                        : '2. Quel objet Cible ?'
                       : activeWizard.subjectSubStep === 'choose_state'
-                      ? `Étape 2 : État requis du Sujet (${getEntityObj(activeWizard.subjectType)?.name || activeWizard.subjectType})`
-                      : 'Étape 2 : Quel objet Sujet est concerné ?')}
-                  {activeWizard.step === 3 && 'Étape 3 : Que doit-il se passer ? (Action)'}
+                      ? `2. État requis${wizardSubjectHint ? ` (${wizardSubjectHint})` : ''}`
+                      : '2. Quel objet Sujet ?')}
+                  {activeWizard.step === 3 && '3. Que doit-il se passer ? (Action)'}
                 </span>
               </h3>
-              <p className="text-xs text-slate-400">
-                Cliquez sur une carte pour avancer ou utilisez la barre d'étapes ci-dessous pour naviguer en 1 clic.
-              </p>
             </div>
           </div>
 
@@ -194,97 +197,69 @@ export function RuleCreationWizardModal({
           </button>
         </div>
 
-        {/* Clickable 3-Step Progress Bar */}
-        <div className="space-y-2 shrink-0">
-          <div className="grid grid-cols-3 gap-2">
-            {([
-              { num: 1 as const, label: '1. Condition' },
-              {
-                num: 2 as const,
-                label: isWizardGlobal
-                  ? '2. Objets (Global ⚡)'
-                  : isWizardRelational
-                  ? `2. Objets (${formatRoleLabel('Sujet', wizardSubjectHint)} ↔ ${formatRoleLabel('Cible', wizardTargetHint)})`
-                  : `2. ${formatRoleLabel('Sujet', wizardSubjectHint)}`,
-                disabled: isWizardGlobal,
-              },
-              { num: 3 as const, label: '3. Action' },
-            ]).map((st) => {
-              const isActive = st.num === activeWizard.step;
-              const isDone = activeWizard.step > st.num && !st.disabled;
-              return (
-                <button
-                  key={st.num}
-                  type="button"
-                  disabled={st.disabled}
-                  onClick={() => {
-                    if (st.num === 1) {
-                      setActiveWizard({ ...activeWizard, step: 1, actionSubStep: 'main' });
-                    } else if (st.num === 2 && !isWizardGlobal) {
-                      setActiveWizard({
-                        ...activeWizard,
-                        step: 2,
-                        objectPhase: 'subject',
-                        subjectSubStep: 'choose_object',
-                        targetSubStep: 'choose_object',
-                        actionSubStep: 'main',
-                      });
-                    } else if (st.num === 3) {
-                      setActiveWizard({ ...activeWizard, step: 3, actionSubStep: 'main' });
-                    }
-                  }}
-                  className={`py-2 px-2.5 rounded-xl text-xs font-bold text-center border transition-all ${
-                    st.disabled
-                      ? 'bg-slate-100/80 text-slate-400 border-slate-200/70 line-through cursor-not-allowed opacity-70'
-                      : isActive
-                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm cursor-pointer'
-                      : isDone
-                      ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200 cursor-pointer'
-                      : 'bg-slate-50 hover:bg-slate-100 text-slate-600 border-slate-200 cursor-pointer'
-                  }`}
-                >
-                  {st.label}
-                </button>
-              );
-            })}
-          </div>
+        {/* Barre de navigation unifiée sur 1 ligne */}
+        <div className="flex items-center gap-1.5 flex-wrap bg-slate-50 px-3 py-2 rounded-2xl border border-slate-200/90 text-[11px] shrink-0">
+          <button
+            type="button"
+            onClick={() => setActiveWizard({ ...activeWizard, step: 1, actionSubStep: 'main' })}
+            className={`px-2.5 py-1 rounded-lg font-bold transition-all cursor-pointer ${
+              isStep1Main
+                ? 'bg-slate-900 text-white shadow-2xs'
+                : activeWizard.step > 1
+                ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/80'
+                : 'text-slate-700 hover:bg-white hover:text-indigo-700'
+            }`}
+          >
+            1. Condition
+          </button>
 
-          {/* Sub-step 1-click Breadcrumb */}
-          <div className="flex items-center gap-1.5 flex-wrap text-[11px] bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200/80">
+          {hasWizardParams && (
             <button
               type="button"
-              onClick={() => setActiveWizard({ ...activeWizard, step: 1, actionSubStep: 'main' })}
-              className={`px-2 py-0.5 rounded-lg font-bold transition-colors cursor-pointer ${
-                activeWizard.step === 1 && activeWizard.actionSubStep === 'main'
-                  ? 'bg-indigo-600 text-white'
-                  : 'text-slate-600 hover:bg-white hover:text-indigo-700'
+              onClick={() =>
+                setActiveWizard({
+                  ...activeWizard,
+                  step: 1,
+                  actionSubStep: activeWizard.triggerType === 'keyboard' ? 'key_picker' : 'config_event_params',
+                })
+              }
+              className={`px-2 py-1 rounded-lg font-bold transition-all cursor-pointer ${
+                isStep1Params
+                  ? 'bg-amber-500 text-white shadow-2xs'
+                  : 'text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200/80'
               }`}
             >
-              ⚡ Type de condition
+              {activeWizard.triggerType === 'keyboard' ? '⌨️ Touche' : '⚙️ Paramètres'}
             </button>
-            {hasWizardParams && (
+          )}
+
+          <span className="text-slate-300">›</span>
+
+          {!isWizardGlobal ? (
+            <>
               <button
                 type="button"
                 onClick={() =>
                   setActiveWizard({
                     ...activeWizard,
-                    step: 1,
-                    actionSubStep: activeWizard.triggerType === 'keyboard' ? 'key_picker' : 'config_event_params',
+                    step: 2,
+                    objectPhase: 'subject',
+                    subjectSubStep: 'choose_object',
+                    actionSubStep: 'main',
                   })
                 }
-                className={`px-2 py-0.5 rounded-lg font-bold transition-colors cursor-pointer ${
-                  activeWizard.step === 1 &&
-                  (activeWizard.actionSubStep === 'config_event_params' || activeWizard.actionSubStep === 'key_picker')
-                    ? 'bg-amber-500 text-white'
-                    : 'text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200/80'
+                className={`px-2.5 py-1 rounded-lg font-bold transition-all cursor-pointer ${
+                  activeWizard.step === 2 && wizardObjectPhase === 'subject' && activeWizard.subjectSubStep !== 'choose_state'
+                    ? 'bg-indigo-600 text-white shadow-2xs'
+                    : activeWizard.step > 2 && wizardSubjectHint
+                    ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/80'
+                    : 'text-slate-700 hover:bg-white hover:text-indigo-700'
                 }`}
               >
-                {activeWizard.triggerType === 'keyboard' ? '⌨️ Touche & phase' : '⚙️ Paramètres'}
+                2. Sujet{wizardSubjectHint ? ` (${wizardSubjectHint})` : ''}
               </button>
-            )}
-            {!isWizardGlobal && (
-              <>
-                <span className="text-slate-300">›</span>
+
+              {subjectHasMultiStates && (
                 <button
                   type="button"
                   onClick={() =>
@@ -292,66 +267,47 @@ export function RuleCreationWizardModal({
                       ...activeWizard,
                       step: 2,
                       objectPhase: 'subject',
-                      subjectSubStep: 'choose_object',
+                      subjectSubStep: 'choose_state',
                       actionSubStep: 'main',
                     })
                   }
-                  className={`px-2 py-0.5 rounded-lg font-bold transition-colors cursor-pointer ${
-                    activeWizard.step === 2 && wizardObjectPhase === 'subject' && activeWizard.subjectSubStep !== 'choose_state'
-                      ? 'bg-indigo-600 text-white'
-                      : 'text-slate-600 hover:bg-white hover:text-indigo-700'
+                  title={wizardSubjectHint ? `État de ${wizardSubjectHint}` : 'État du Sujet'}
+                  className={`px-2 py-1 rounded-lg font-bold transition-all cursor-pointer ${
+                    activeWizard.step === 2 && wizardObjectPhase === 'subject' && activeWizard.subjectSubStep === 'choose_state'
+                      ? 'bg-indigo-600 text-white shadow-2xs'
+                      : 'text-indigo-700 bg-indigo-50 hover:bg-indigo-100'
                   }`}
                 >
-                  📦 {formatRoleLabel('Sujet', wizardSubjectHint)}
+                  🎭 État
                 </button>
-                {(activeWizard.subjectMode === 'type' || activeWizard.subjectMode === 'instance') &&
-                  Object.keys(getEntityObj(activeWizard.subjectType)?.states || {}).length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setActiveWizard({
-                          ...activeWizard,
-                          step: 2,
-                          objectPhase: 'subject',
-                          subjectSubStep: 'choose_state',
-                          actionSubStep: 'main',
-                        })
-                      }
-                      className={`px-2 py-0.5 rounded-lg font-bold transition-colors cursor-pointer ${
-                        activeWizard.step === 2 && wizardObjectPhase === 'subject' && activeWizard.subjectSubStep === 'choose_state'
-                          ? 'bg-indigo-600 text-white'
-                          : 'text-indigo-700 bg-indigo-50 hover:bg-indigo-100'
-                      }`}
-                    >
-                      🎭 {formatRoleLabel('État Sujet', wizardSubjectHint)}
-                    </button>
-                  )}
-              </>
-            )}
-            {isWizardRelational && (
-              <>
-                <span className="text-slate-300">›</span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setActiveWizard({
-                      ...activeWizard,
-                      step: 2,
-                      objectPhase: 'target',
-                      targetSubStep: 'choose_object',
-                      actionSubStep: 'main',
-                    })
-                  }
-                  className={`px-2 py-0.5 rounded-lg font-bold transition-colors cursor-pointer ${
-                    activeWizard.step === 2 && wizardObjectPhase === 'target' && activeWizard.targetSubStep !== 'choose_state'
-                      ? 'bg-emerald-600 text-white'
-                      : 'text-slate-600 hover:bg-white hover:text-emerald-700'
-                  }`}
-                >
-                  🎯 {formatRoleLabel('Cible', wizardTargetHint)}
-                </button>
-                {(activeWizard.targetMode === 'type' || activeWizard.targetMode === 'instance') &&
-                  Object.keys(getEntityObj(activeWizard.targetType)?.states || {}).length > 1 && (
+              )}
+
+              {isWizardRelational && (
+                <>
+                  <span className="text-slate-300">›</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveWizard({
+                        ...activeWizard,
+                        step: 2,
+                        objectPhase: 'target',
+                        targetSubStep: 'choose_object',
+                        actionSubStep: 'main',
+                      })
+                    }
+                    className={`px-2.5 py-1 rounded-lg font-bold transition-all cursor-pointer ${
+                      activeWizard.step === 2 && wizardObjectPhase === 'target' && activeWizard.targetSubStep !== 'choose_state'
+                        ? 'bg-emerald-600 text-white shadow-2xs'
+                        : activeWizard.step > 2 && wizardTargetHint
+                        ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/80'
+                        : 'text-slate-700 hover:bg-white hover:text-emerald-700'
+                    }`}
+                  >
+                    🎯 Cible{wizardTargetHint ? ` (${wizardTargetHint})` : ''}
+                  </button>
+
+                  {targetHasMultiStates && (
                     <button
                       type="button"
                       onClick={() =>
@@ -363,30 +319,37 @@ export function RuleCreationWizardModal({
                           actionSubStep: 'main',
                         })
                       }
-                      className={`px-2 py-0.5 rounded-lg font-bold transition-colors cursor-pointer ${
+                      title={wizardTargetHint ? `État de ${wizardTargetHint}` : 'État de la Cible'}
+                      className={`px-2 py-1 rounded-lg font-bold transition-all cursor-pointer ${
                         activeWizard.step === 2 && wizardObjectPhase === 'target' && activeWizard.targetSubStep === 'choose_state'
-                          ? 'bg-emerald-600 text-white'
+                          ? 'bg-emerald-600 text-white shadow-2xs'
                           : 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100'
                       }`}
                     >
-                      🎭 {formatRoleLabel('État Cible', wizardTargetHint)}
+                      🎭 État
                     </button>
                   )}
-              </>
-            )}
-            <span className="text-slate-300">›</span>
-            <button
-              type="button"
-              onClick={() => setActiveWizard({ ...activeWizard, step: 3, actionSubStep: 'main' })}
-              className={`px-2 py-0.5 rounded-lg font-bold transition-colors cursor-pointer ${
-                activeWizard.step === 3
-                  ? 'bg-indigo-600 text-white'
-                  : 'text-slate-600 hover:bg-white hover:text-indigo-700'
-              }`}
-            >
-              🎬 Actions
-            </button>
-          </div>
+                </>
+              )}
+            </>
+          ) : (
+            <span className="px-2 py-1 rounded-lg bg-slate-200/70 text-slate-500 font-bold">
+              🌐 Global
+            </span>
+          )}
+
+          <span className="text-slate-300">›</span>
+          <button
+            type="button"
+            onClick={() => setActiveWizard({ ...activeWizard, step: 3, actionSubStep: 'main' })}
+            className={`px-2.5 py-1 rounded-lg font-bold transition-all cursor-pointer ${
+              activeWizard.step === 3
+                ? 'bg-indigo-600 text-white shadow-2xs'
+                : 'text-slate-700 hover:bg-white hover:text-indigo-700'
+            }`}
+          >
+            3. Action
+          </button>
         </div>
 
         {/* --- BODY (Large Cards Grid) --- */}

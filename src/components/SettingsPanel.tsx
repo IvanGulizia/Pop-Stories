@@ -1150,11 +1150,11 @@ export function SettingsPanel({ onOpenClearModal, onOpenSlotsModal }: SettingsPa
       {exportModal &&
         createPortal(
           <div
-            className="fixed inset-0 z-[10000] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4"
+            className="fixed inset-x-0 top-16 bottom-0 z-[10000] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center px-3 sm:px-6 pb-4"
             onClick={() => setExportModal(null)}
           >
             <div
-              className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-4 animate-in zoom-in-95 duration-150"
+              className="bg-white rounded-3xl max-w-md w-full max-h-full overflow-y-auto p-5 shadow-2xl border border-slate-200 space-y-4 animate-in zoom-in-95 duration-150"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between">

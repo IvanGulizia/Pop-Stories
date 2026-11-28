@@ -1765,6 +1765,12 @@ export const RuleActionModal: React.FC<RuleActionModalProps> = ({
                   initialReferenceTag={
                     isEditingSameSpawn ? existingSpawnAct?.spawnReferenceTag : undefined
                   }
+                  initialReferenceAnchor={
+                    isEditingSameSpawn ? existingSpawnAct?.spawnReferenceAnchor : undefined
+                  }
+                  initialReferenceAnchorBounds={
+                    isEditingSameSpawn ? existingSpawnAct?.spawnReferenceAnchorBounds : undefined
+                  }
                   initialImpulseSpeed={
                     isEditingSameSpawn ? existingSpawnAct?.spawnImpulseSpeed : undefined
                   }
@@ -1782,6 +1788,8 @@ export const RuleActionModal: React.FC<RuleActionModalProps> = ({
                       spawnReferenceEntityId: data.spawnReferenceEntityId,
                       spawnReferenceEntityType: data.spawnReferenceEntityType,
                       spawnReferenceTag: data.spawnReferenceTag,
+                      spawnReferenceAnchor: data.spawnReferenceAnchor,
+                      spawnReferenceAnchorBounds: data.spawnReferenceAnchorBounds,
                       spawnOffset: data.spawnOffset,
                       spawnPosition: data.spawnPosition,
                       spawnAbsoluteCoords: data.spawnAbsoluteCoords,
@@ -2123,6 +2131,7 @@ export const RuleActionModal: React.FC<RuleActionModalProps> = ({
                       ? activeModal.particleCoords || { x: 300, y: 200 }
                       : undefined,
                   particleAnchor: activeModal.particleAnchor,
+                  particleAnchorBoundsSource: activeModal.particleAnchorBoundsSource,
                   particleOffsetX: activeModal.particleOffsetX,
                   particleOffsetY: activeModal.particleOffsetY,
                   particleMatchOriginRotation: activeModal.particleMatchOriginRotation,

@@ -1,4 +1,5 @@
 import {
+  AnchorBoundsSource,
   CustomParticlePreset,
   CustomParticleUsageMode,
   Entity,
@@ -13,6 +14,7 @@ import {
   RuleAction,
 } from '../types';
 import { resolveEffectivePivot } from './physics/pivotHelpers';
+import { getEntityReferenceAnchorNormalized } from './anchorBounds';
 import { resolveEntityReference } from '../store/parentingHelpers';
 
 export interface ParticleBurstOptions {
@@ -159,8 +161,10 @@ export function sampleParticleRange(
 }
 
 export function computeRelativeParticleOrigin(params: {
-  entity?: Pick<Entity, 'position' | 'size' | 'flipX' | 'pivot' | 'runtimePivot' | 'states' | 'currentStateId'>;
+  entity?: Pick<Entity, 'position' | 'size' | 'flipX' | 'pivot' | 'runtimePivot' | 'states' | 'currentStateId'> &
+    Partial<Entity>;
   anchor?: ParticleAnchorPreset;
+  boundsSource?: AnchorBoundsSource;
   offsetX?: number;
   offsetY?: number;
   baseAngleDeg?: number;
@@ -172,6 +176,7 @@ export function computeRelativeParticleOrigin(params: {
   const {
     entity,
     anchor = 'center',
+    boundsSource = 'visual',
     offsetX = 0,
     offsetY = 0,
     baseAngleDeg = -90,
@@ -197,33 +202,45 @@ export function computeRelativeParticleOrigin(params: {
   const rotDeg =
     overrideRotationDeg !== undefined ? overrideRotationDeg : (curState?.rotation ?? 0);
 
-  // Coordonnées locales relatives au centre de l'entité selon l'ancre choisie
   let anchorLocalX = 0;
   let anchorLocalY = 0;
-  if (anchor === 'top') {
-    anchorLocalY = -h / 2;
-  } else if (anchor === 'bottom') {
-    anchorLocalY = h / 2;
-  } else if (anchor === 'left') {
-    anchorLocalX = -w / 2;
-  } else if (anchor === 'right') {
-    anchorLocalX = w / 2;
-  } else if (anchor === 'top_left') {
-    anchorLocalX = -w / 2;
-    anchorLocalY = -h / 2;
-  } else if (anchor === 'top_right') {
-    anchorLocalX = w / 2;
-    anchorLocalY = -h / 2;
-  } else if (anchor === 'bottom_left') {
-    anchorLocalX = -w / 2;
-    anchorLocalY = h / 2;
-  } else if (anchor === 'bottom_right') {
-    anchorLocalX = w / 2;
-    anchorLocalY = h / 2;
-  } else if (anchor === 'pivot') {
+  if (anchor === 'pivot') {
     const effPivot = resolveEffectivePivot(entity, curState, undefined, flipX);
     anchorLocalX = (effPivot.x - 0.5) * w;
     anchorLocalY = (effPivot.y - 0.5) * h;
+  } else if (boundsSource === 'collider' && entity.states && entity.size) {
+    const boundsFlip = followRotation ? false : flipX;
+    const norm = getEntityReferenceAnchorNormalized(
+      { ...entity, position: pos },
+      anchor,
+      'collider',
+      undefined,
+      boundsFlip
+    );
+    anchorLocalX = (norm.x - 0.5) * w;
+    anchorLocalY = (norm.y - 0.5) * h;
+  } else {
+    if (anchor === 'top') {
+      anchorLocalY = -h / 2;
+    } else if (anchor === 'bottom') {
+      anchorLocalY = h / 2;
+    } else if (anchor === 'left') {
+      anchorLocalX = -w / 2;
+    } else if (anchor === 'right') {
+      anchorLocalX = w / 2;
+    } else if (anchor === 'top_left') {
+      anchorLocalX = -w / 2;
+      anchorLocalY = -h / 2;
+    } else if (anchor === 'top_right') {
+      anchorLocalX = w / 2;
+      anchorLocalY = -h / 2;
+    } else if (anchor === 'bottom_left') {
+      anchorLocalX = -w / 2;
+      anchorLocalY = h / 2;
+    } else if (anchor === 'bottom_right') {
+      anchorLocalX = w / 2;
+      anchorLocalY = h / 2;
+    }
   }
 
   const centerX = pos.x + w / 2;
@@ -730,6 +747,7 @@ export interface TimedRuleParticleEmitterConfig {
   originMode?: RuleAction['particleOriginMode'];
   originEntityId?: EntityId;
   anchor?: ParticleAnchorPreset;
+  boundsSource?: AnchorBoundsSource;
   offsetX?: number;
   offsetY?: number;
   followRotation?: boolean;
@@ -784,6 +802,7 @@ function emitFromTimedEntry(
     const rel = computeRelativeParticleOrigin({
       entity: originEnt,
       anchor: entry.anchor || 'center',
+      boundsSource: entry.boundsSource || 'visual',
       offsetX: entry.offsetX ?? 0,
       offsetY: entry.offsetY ?? 0,
       baseAngleDeg: entry.baseAngleDeg ?? -90,

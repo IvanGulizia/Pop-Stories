@@ -1664,7 +1664,13 @@ export function Scene({ onOpenCreateModal }: SceneProps) {
                 handles.push({
                   role: 'source',
                   refEnt: selEnt,
-                  worldPt: getSnapAnchorWorldPoint(selEnt, 'custom_canvas', snapBeh.customSourceAnchor),
+                  worldPt: getSnapAnchorWorldPoint(
+                    selEnt,
+                    'custom_canvas',
+                    snapBeh.customSourceAnchor,
+                    undefined,
+                    snapBeh.sourceAnchorBounds || 'visual'
+                  ),
                   title: `Glisser pour déplacer le repère Snap (${selEnt.name})`,
                   colorCls: 'bg-cyan-500/90',
                 });
@@ -1678,7 +1684,13 @@ export function Scene({ onOpenCreateModal }: SceneProps) {
                   handles.push({
                     role: 'target',
                     refEnt: targetRef,
-                    worldPt: getSnapAnchorWorldPoint(targetRef, 'custom_canvas', snapBeh.customTargetAnchor),
+                    worldPt: getSnapAnchorWorldPoint(
+                      targetRef,
+                      'custom_canvas',
+                      snapBeh.customTargetAnchor,
+                      undefined,
+                      snapBeh.targetAnchorBounds || 'visual'
+                    ),
                     title: `Glisser pour déplacer le repère cible Snap (${targetRef.name})`,
                     colorCls: 'bg-indigo-500/90',
                   });

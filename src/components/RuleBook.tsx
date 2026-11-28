@@ -418,6 +418,7 @@ export function RuleBook() {
       particleOriginTag: act.particleOriginTag,
       particleCoords: act.particleCoords,
       particleAnchor: act.particleAnchor,
+      particleAnchorBoundsSource: act.particleAnchorBoundsSource,
       particleOffsetX: act.particleOffsetX,
       particleOffsetY: act.particleOffsetY,
       particleMatchOriginRotation: act.particleMatchOriginRotation,
@@ -518,6 +519,8 @@ export function RuleBook() {
       snapAlignment: act.snapAlignment,
       snapSourceAnchor: act.snapSourceAnchor,
       snapTargetAnchor: act.snapTargetAnchor,
+      snapSourceAnchorBounds: act.snapSourceAnchorBounds,
+      snapTargetAnchorBounds: act.snapTargetAnchorBounds,
       snapCustomSourceAnchor: act.snapCustomSourceAnchor,
       snapCustomTargetAnchor: act.snapCustomTargetAnchor,
       snapOffsetX: act.snapOffsetX,
@@ -560,22 +563,19 @@ export function RuleBook() {
 
   // Start guided sequential wizard (1. Condition > 2. Objets > 3. Action)
   const startCreationWizard = () => {
-    const defaultSub = availableEntityOptions[0]?.type || 'apple';
-    const defaultTar = availableEntityOptions[1]?.type || availableEntityOptions[0]?.type || 'plant';
-
     setActiveWizard({
       step: 1,
       objectPhase: 'subject',
       subjectSubStep: 'choose_object',
       targetSubStep: 'choose_object',
       name: `Règle #${rules.length + 1}`,
-      subjectMode: 'type',
-      subjectType: defaultSub,
+      subjectMode: undefined,
+      subjectType: undefined,
       subjectStateId: undefined,
       triggerType: 'collision',
       triggerPhase: 'enter',
-      targetMode: 'type',
-      targetType: defaultTar,
+      targetMode: undefined,
+      targetType: undefined,
       targetStateId: undefined,
       actionSubStep: 'main',
     });
@@ -590,6 +590,8 @@ export function RuleBook() {
       activeWizard.triggerType === 'proximity' ||
       activeWizard.triggerType === 'target_arrived' ||
       activeWizard.triggerType === 'snap';
+    const fallbackSub = availableEntityOptions[0]?.type || 'apple';
+    const fallbackTar = availableEntityOptions[1]?.type || availableEntityOptions[0]?.type || 'plant';
     const subMode: SelectionMode = activeWizard.subjectMode || 'type';
     const tarMode: SelectionMode =
       activeWizard.targetMode ||
@@ -598,12 +600,12 @@ export function RuleBook() {
         : 'type');
     const resolvedSubType =
       subMode === 'instance' && activeWizard.subjectId
-        ? entities[activeWizard.subjectId]?.type || activeWizard.subjectType
-        : activeWizard.subjectType;
+        ? entities[activeWizard.subjectId]?.type || activeWizard.subjectType || fallbackSub
+        : activeWizard.subjectType || fallbackSub;
     const resolvedTarType =
       tarMode === 'instance' && activeWizard.targetId
-        ? entities[activeWizard.targetId]?.type || activeWizard.targetType
-        : activeWizard.targetType;
+        ? entities[activeWizard.targetId]?.type || activeWizard.targetType || fallbackTar
+        : activeWizard.targetType || fallbackTar;
 
     const actions: RuleAction[] = [];
 
@@ -2446,7 +2448,9 @@ export function RuleBook() {
                             const initStName = act.spawnInitialStateId
                               ? spawnEntForState?.states[act.spawnInitialStateId]?.name
                               : undefined;
-                            actionDetail = `+ ${spawnCleanName}${initStName ? ` (${initStName})` : ''} • ${locLabel}`;
+                            const spawnBoundsHint =
+                              act.spawnReferenceAnchorBounds === 'collider' ? ' • 🛡️Collider' : '';
+                            actionDetail = `+ ${spawnCleanName}${initStName ? ` (${initStName})` : ''} • ${locLabel}${spawnBoundsHint}`;
                           } else if (act.type === 'emit_particles') {
                             actionBadge = 'Particules';
                             const selectedIds =
@@ -2473,9 +2477,11 @@ export function RuleBook() {
                                 : act.particleOriginMode === 'coordinates'
                                 ? ` • (${Math.round(act.particleCoords?.x ?? 300)},${Math.round(act.particleCoords?.y ?? 200)})`
                                 : '';
+                            const particleBoundsHint =
+                              act.particleAnchorBoundsSource === 'collider' ? ' • 🛡️Collider' : '';
                             actionDetail = `${countDetail} ${
                               act.particleShape === 'custom' && customP ? `✨ ${customP}` : act.particleShape || 'circle'
-                            }${originSuffix}`;
+                            }${originSuffix}${particleBoundsHint}`;
                           } else if (act.type === 'attach_to_parent') {
                             actionBadge = 'Attacher Parent';
                             const attMode = act.parentOffset?.attachmentMode;
@@ -2520,7 +2526,11 @@ export function RuleBook() {
                                 : getEntityObj(act.snapTargetEntityType)?.name ||
                                   act.snapTargetEntityType ||
                                   targetRoleLabel;
-                            actionDetail = `Coller à ${snapDst}`;
+                            const snapBoundsHint =
+                              act.snapSourceAnchorBounds === 'collider' || act.snapTargetAnchorBounds === 'collider'
+                                ? ' • 🛡️Collider'
+                                : '';
+                            actionDetail = `Coller à ${snapDst}${snapBoundsHint}`;
                           } else if (act.type === 'unsnap') {
                             actionBadge = 'Désaimanter';
                             actionDetail =
@@ -3275,6 +3285,7 @@ export function RuleBook() {
               particleOriginTag: src.particleOriginTag,
               particleCoords: src.particleCoords,
               particleAnchor: src.particleAnchor,
+              particleAnchorBoundsSource: src.particleAnchorBoundsSource,
               particleOffsetX: src.particleOffsetX,
               particleOffsetY: src.particleOffsetY,
               particleMatchOriginRotation: src.particleMatchOriginRotation,
@@ -3332,6 +3343,7 @@ export function RuleBook() {
                 particleOriginTag: cfg.particleOriginTag,
                 particleCoords: cfg.particleCoords,
                 particleAnchor: cfg.particleAnchor,
+                particleAnchorBoundsSource: cfg.particleAnchorBoundsSource,
                 particleOffsetX: cfg.particleOffsetX,
                 particleOffsetY: cfg.particleOffsetY,
                 particleMatchOriginRotation: cfg.particleMatchOriginRotation,

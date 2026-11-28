@@ -548,12 +548,12 @@ export function SoundRecorderModal({ isOpen, onClose, onSelectSound }: SoundReco
   return createPortal(
     <div
       data-modal-open="true"
-      className="fixed inset-0 z-[10000] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200 select-none"
+      className="fixed inset-x-0 top-16 bottom-0 z-[10000] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center px-3 sm:px-6 pb-4 animate-in fade-in duration-200 select-none"
       style={{ isolation: 'isolate' }}
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-3xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl border border-slate-200 flex flex-col max-h-[92vh] overflow-hidden"
+        className="bg-white rounded-3xl max-w-4xl w-full p-5 sm:p-6 shadow-2xl border border-slate-200 flex flex-col h-full overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

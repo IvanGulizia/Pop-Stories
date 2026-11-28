@@ -271,6 +271,12 @@ export const RuleActionSummaryBadge: React.FC<RuleActionSummaryBadgeProps> = ({
         : act.spawnReferenceMode === 'type' && act.spawnReferenceEntityType
         ? ` @${getEntityObj(act.spawnReferenceEntityType)?.name || act.spawnReferenceEntityType}`
         : '';
+    const boundsNote =
+      act.spawnReferenceAnchorBounds === 'collider'
+        ? ' • 🛡️Collider'
+        : act.spawnReferenceAnchor && act.spawnReferenceAnchor !== 'center'
+        ? ` • ${act.spawnReferenceAnchor}`
+        : '';
     const impulseBadge =
       (act.spawnImpulseSpeed || 0) > 0
         ? ` 🚀 ${Math.round(act.spawnImpulseSpeed!)}px/s @ ${Math.round(act.spawnImpulseAngle ?? 0)}°`
@@ -301,7 +307,7 @@ export const RuleActionSummaryBadge: React.FC<RuleActionSummaryBadgeProps> = ({
           className="text-[10px] text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-1.5 py-0.2 rounded font-medium truncate cursor-pointer"
           title="Régler l'état, l'emplacement, l'impulsion et la taille"
         >
-          (Créer - {humanStateName}{tagsBadge}{refBadge}{impulseBadge})
+          (Créer - {humanStateName}{tagsBadge}{refBadge}{boundsNote}{impulseBadge})
         </button>
       </div>
     );
@@ -347,6 +353,7 @@ export const RuleActionSummaryBadge: React.FC<RuleActionSummaryBadgeProps> = ({
         : act.particleDirectionMode === 'away_target'
         ? ` • ${formatRoleLabel('Opposé', targetHint)}`
         : '';
+    const colliderBadge = act.particleAnchorBoundsSource === 'collider' ? ' • 🛡️Collider' : '';
     return (
       <div
         role={canJump ? 'button' : undefined}
@@ -361,7 +368,7 @@ export const RuleActionSummaryBadge: React.FC<RuleActionSummaryBadgeProps> = ({
         </div>
         <span className="text-xs truncate">Particules</span>
         <span className="text-[10px] text-amber-700 bg-amber-50 px-1.5 py-0.2 rounded font-medium truncate">
-          ({shapeBadge}{durationBadge}{dirBadge}{originBadge})
+          ({shapeBadge}{durationBadge}{dirBadge}{originBadge}{colliderBadge})
         </span>
       </div>
     );
@@ -490,7 +497,7 @@ export const RuleActionSummaryBadge: React.FC<RuleActionSummaryBadgeProps> = ({
         </div>
         <span className="text-xs truncate">{srcLabel}</span>
         <span className="text-[10px] text-cyan-700 bg-cyan-50 px-1.5 py-0.2 rounded font-medium truncate">
-          (→ {dstLabel}{act.snapAttachBehavior === 'parent_physics_joint' ? ' • Joint' : ''})
+          (→ {dstLabel}{act.snapAttachBehavior === 'parent_physics_joint' ? ' • Joint' : ''}{(act.snapSourceAnchorBounds === 'collider' || act.snapTargetAnchorBounds === 'collider') ? ' • 🛡️Collider' : ''})
         </span>
       </div>
     );

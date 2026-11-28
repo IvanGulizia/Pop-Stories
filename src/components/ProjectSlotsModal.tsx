@@ -248,9 +248,9 @@ export function ProjectSlotsModal({ isOpen, onClose }: ProjectSlotsModalProps) {
   return (
     <div
       data-modal-open="true"
-      className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-200"
+      className="fixed inset-x-0 top-16 bottom-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center px-3 sm:px-6 pb-4 animate-in fade-in duration-200"
     >
-      <div className="bg-white rounded-3xl border border-slate-200/90 shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+      <div className="bg-white rounded-3xl border border-slate-200/90 shadow-2xl max-w-4xl w-full h-full flex flex-col overflow-hidden">
         {/* HEADER */}
         <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
           <div className="flex items-center gap-3">

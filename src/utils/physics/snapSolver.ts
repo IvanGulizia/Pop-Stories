@@ -1,4 +1,5 @@
 import {
+  AnchorBoundsSource,
   Entity,
   EntityId,
   ParentOffset,
@@ -9,6 +10,7 @@ import {
   StateId,
 } from '../../types';
 import { computeRelativeParentOffset } from '../../store/parentingHelpers';
+import { getEntityReferenceAnchorNormalized } from '../anchorBounds';
 import { getEffectiveBehaviors } from './behaviorResolution';
 import { getPivotWorldPosition, resolveEffectivePivot } from './pivotHelpers';
 
@@ -132,11 +134,16 @@ function rotateVec(x: number, y: number, deg: number): Position {
 export function resolveEntitySnapAnchorNorm(
   entity: Pick<
     Entity,
-    'size' | 'states' | 'currentStateId' | 'pivot' | 'runtimePivot' | 'flipX' | 'parentId' | 'parentOffset'
-  >,
+    'position' | 'size' | 'states' | 'currentStateId' | 'pivot' | 'runtimePivot' | 'flipX' | 'parentId' | 'parentOffset'
+  > &
+    Partial<Entity>,
   anchor: SnapAnchorPreset = 'center',
-  customNorm?: Position
+  customNorm?: Position,
+  boundsSource: AnchorBoundsSource = 'visual'
 ): Position {
+  if (boundsSource === 'collider' && anchor !== 'pivot' && anchor !== 'custom_canvas') {
+    return getEntityReferenceAnchorNormalized(entity, anchor, 'collider', customNorm);
+  }
   if (anchor === 'pivot') {
     const st = entity.states?.[entity.currentStateId];
     return resolveEffectivePivot(entity, st);
@@ -154,21 +161,23 @@ export function resolveEntitySnapAnchorNorm(
 
 /**
  * Retourne la position monde d'un point d'ancre Snap sur une entité
- * en tenant compte du pivot effectif, de `flipX` et de la rotation.
+ * en tenant compte du pivot effectif, de `flipX`, de la rotation et du type de limites (dessin/collider).
  */
 export function getSnapAnchorWorldPoint(
   entity: Pick<
     Entity,
     'position' | 'size' | 'states' | 'currentStateId' | 'pivot' | 'runtimePivot' | 'flipX' | 'parentId' | 'parentOffset'
-  >,
+  > &
+    Partial<Entity>,
   anchor: SnapAnchorPreset = 'center',
   customNorm?: Position,
-  rotationOverrideDeg?: number
+  rotationOverrideDeg?: number,
+  boundsSource: AnchorBoundsSource = 'visual'
 ): Position {
   const st = entity.states?.[entity.currentStateId];
   const effPivot = resolveEffectivePivot(entity, st);
   const pivotWorld = getPivotWorldPosition(entity.position, entity.size, effPivot);
-  const norm = resolveEntitySnapAnchorNorm(entity, anchor, customNorm);
+  const norm = resolveEntitySnapAnchorNorm(entity, anchor, customNorm, boundsSource);
   const dx = (norm.x - effPivot.x) * entity.size.width;
   const dy = (norm.y - effPivot.y) * entity.size.height;
   const rotDeg = rotationOverrideDeg ?? st?.rotation ?? 0;
@@ -186,12 +195,14 @@ export function getEntityAnchorPoint(
   entity: Pick<
     Entity,
     'position' | 'size' | 'states' | 'currentStateId' | 'pivot' | 'runtimePivot' | 'flipX' | 'parentId' | 'parentOffset'
-  >,
+  > &
+    Partial<Entity>,
   anchor: SnapAnchorPreset = 'center',
   rotationOverrideDeg?: number,
-  customNorm?: Position
+  customNorm?: Position,
+  boundsSource: AnchorBoundsSource = 'visual'
 ): Position {
-  return getSnapAnchorWorldPoint(entity, anchor, customNorm, rotationOverrideDeg);
+  return getSnapAnchorWorldPoint(entity, anchor, customNorm, rotationOverrideDeg, boundsSource);
 }
 
 /**
@@ -247,7 +258,10 @@ export function buildSnapParentOffset(params: {
           ? { x: config.customSourceAnchor.x, y: config.customSourceAnchor.y }
           : { x: 0.5, y: 0.5 };
       } else if (srcAnchor !== 'pivot') {
-        derivedJointChildPivot = getNormalizedPresetAnchor(srcAnchor);
+        derivedJointChildPivot =
+          config.sourceAnchorBounds === 'collider'
+            ? getEntityReferenceAnchorNormalized(alignedChild, srcAnchor, 'collider')
+            : getNormalizedPresetAnchor(srcAnchor);
       }
     }
 
@@ -289,14 +303,15 @@ export function buildSnapParentOffset(params: {
 function solveTopLeftForAlignedAnchor(params: {
   entity: Entity;
   srcAnchor: SnapAnchorPreset;
+  srcBoundsSource?: AnchorBoundsSource;
   customSourceAnchor?: Position;
   desiredTargetPoint: Position;
   goalRotationDeg: number;
 }): Position {
-  const { entity, srcAnchor, customSourceAnchor, desiredTargetPoint, goalRotationDeg } = params;
+  const { entity, srcAnchor, srcBoundsSource = 'visual', customSourceAnchor, desiredTargetPoint, goalRotationDeg } = params;
   const st = entity.states?.[entity.currentStateId];
   const effPivot = resolveEffectivePivot(entity, st);
-  const srcNorm = resolveEntitySnapAnchorNorm(entity, srcAnchor, customSourceAnchor);
+  const srcNorm = resolveEntitySnapAnchorNorm(entity, srcAnchor, customSourceAnchor, srcBoundsSource);
   const dx = (srcNorm.x - effPivot.x) * entity.size.width;
   const dy = (srcNorm.y - effPivot.y) * entity.size.height;
   const rotatedLocalFromPivot = rotateVec(dx, dy, goalRotationDeg);
@@ -329,10 +344,21 @@ export function computeSnapGoalForTarget(
     : undefined;
   const effectiveGoalRot = goalRotationDeg ?? entityRot;
 
-  const entCx = entity.position.x + entity.size.width / 2;
-  const entCy = entity.position.y + entity.size.height / 2;
-  const tarCx = target.position.x + target.size.width / 2;
-  const tarCy = target.position.y + target.size.height / 2;
+  const srcBoundsSource: AnchorBoundsSource = config.sourceAnchorBounds || 'visual';
+  const tarBoundsSource: AnchorBoundsSource = config.targetAnchorBounds || 'visual';
+
+  const entCenter =
+    srcBoundsSource === 'collider'
+      ? getSnapAnchorWorldPoint(entity, 'center', undefined, entityRot, 'collider')
+      : { x: entity.position.x + entity.size.width / 2, y: entity.position.y + entity.size.height / 2 };
+  const tarCenter =
+    tarBoundsSource === 'collider'
+      ? getSnapAnchorWorldPoint(target, 'center', undefined, targetRot, 'collider')
+      : { x: target.position.x + target.size.width / 2, y: target.position.y + target.size.height / 2 };
+  const entCx = entCenter.x;
+  const entCy = entCenter.y;
+  const tarCx = tarCenter.x;
+  const tarCy = tarCenter.y;
   const rawOffX = config.offsetX ?? 0;
   const rawOffY = config.offsetY ?? 0;
   const rotatedOffset = config.matchTargetRotation
@@ -348,13 +374,15 @@ export function computeSnapGoalForTarget(
       entity,
       srcAnchor,
       config.customSourceAnchor,
-      entityRot
+      entityRot,
+      srcBoundsSource
     );
     const targetAnchorWorld = getSnapAnchorWorldPoint(
       target,
       tarAnchor,
       config.customTargetAnchor,
-      targetRot
+      targetRot,
+      tarBoundsSource
     );
     const desiredTargetPoint = {
       x: targetAnchorWorld.x + rotatedOffset.x,
@@ -363,6 +391,7 @@ export function computeSnapGoalForTarget(
     const goalTopLeft = solveTopLeftForAlignedAnchor({
       entity,
       srcAnchor,
+      srcBoundsSource,
       customSourceAnchor: config.customSourceAnchor,
       desiredTargetPoint,
       goalRotationDeg: effectiveGoalRot,
@@ -407,8 +436,20 @@ export function computeSnapGoalForTarget(
       tarAnchor = 'top';
     }
 
-    const sourceAnchorWorld = getSnapAnchorWorldPoint(entity, srcAnchor, undefined, entityRot);
-    const targetAnchorWorld = getSnapAnchorWorldPoint(target, tarAnchor, undefined, targetRot);
+    const sourceAnchorWorld = getSnapAnchorWorldPoint(
+      entity,
+      srcAnchor,
+      undefined,
+      entityRot,
+      srcBoundsSource
+    );
+    const targetAnchorWorld = getSnapAnchorWorldPoint(
+      target,
+      tarAnchor,
+      undefined,
+      targetRot,
+      tarBoundsSource
+    );
     const desiredTargetPoint = {
       x: targetAnchorWorld.x + rotatedOffset.x,
       y: targetAnchorWorld.y + rotatedOffset.y,
@@ -416,6 +457,7 @@ export function computeSnapGoalForTarget(
     const goalTopLeft = solveTopLeftForAlignedAnchor({
       entity,
       srcAnchor,
+      srcBoundsSource,
       desiredTargetPoint,
       goalRotationDeg: effectiveGoalRot,
     });
@@ -1045,14 +1087,6 @@ export function resolveInitialSnapAttach(params: {
     zeroVelocity: true,
     freezeStatic: isFreezeMode,
     parentMutation,
-    snapEvent: {
-      phase: 'enter',
-      targetEntityId: candidate.target.id,
-      eventPosition: {
-        x: Math.round(candidate.targetAnchorWorld.x),
-        y: Math.round(candidate.targetAnchorWorld.y),
-      },
-    },
     stateChange:
       config.snappedStateId && entity.states[config.snappedStateId]
         ? config.snappedStateId

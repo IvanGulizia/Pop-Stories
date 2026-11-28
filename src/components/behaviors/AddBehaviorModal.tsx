@@ -33,9 +33,9 @@ export function AddBehaviorModal({ isOpen, onClose, onAddBehavior }: AddBehavior
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150">
-        <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+    <div className="fixed inset-x-0 top-16 bottom-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center px-3 sm:px-6 pb-4">
+      <div className="bg-white rounded-3xl max-w-2xl w-full max-h-full flex flex-col shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150">
+        <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50 shrink-0">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center">
               <Plus className="w-4 h-4" />
@@ -54,7 +54,7 @@ export function AddBehaviorModal({ isOpen, onClose, onAddBehavior }: AddBehavior
           </button>
         </div>
 
-        <div className="p-4 max-h-[70vh] overflow-y-auto space-y-4">
+        <div className="p-4 flex-1 min-h-0 overflow-y-auto space-y-4">
           {/* Catégorie 1: Manipulation à la Souris */}
           <div className="space-y-1.5">
             <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider">

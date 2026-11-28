@@ -505,6 +505,38 @@ export const RuleEventModal: React.FC<RuleEventModalProps> = ({
                   />
                   <span>Exiger un mouvement descendant (écrasement par le haut)</span>
                 </label>
+
+                <label className="flex items-center justify-between gap-2 text-xs font-bold text-indigo-900">
+                  <span>Marge anti-rebond de sortie (px) :</span>
+                  <input
+                    type="number"
+                    step="any"
+                    value={activeModal.collisionExitMargin ?? 10}
+                    onChange={(e) => {
+                      const v = parseFloat(e.target.value);
+                      if (Number.isFinite(v)) {
+                        setActiveModal({ ...activeModal, collisionExitMargin: v });
+                      }
+                    }}
+                    className="w-20 px-2.5 py-1.5 text-center text-xs font-bold bg-white border border-indigo-200 rounded-xl outline-none"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveModal({
+                      ...activeModal,
+                      collisionTriggerOnce: !activeModal.collisionTriggerOnce,
+                    })
+                  }
+                  className={`w-full px-3 py-2 rounded-xl text-xs font-black border transition-all cursor-pointer ${
+                    activeModal.collisionTriggerOnce
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'bg-white text-slate-700 border-indigo-200 hover:bg-indigo-100/60'
+                  }`}
+                >
+                  {activeModal.collisionTriggerOnce ? '✓ 1 seule fois par paire' : '1× par paire (Optionnel)'}
+                </button>
               </div>
             )}
 
@@ -574,6 +606,8 @@ export const RuleEventModal: React.FC<RuleEventModalProps> = ({
                   collisionSide: activeModal.collisionSide,
                   collisionSideTarget: activeModal.collisionSideTarget,
                   collisionRequireDownward: activeModal.collisionRequireDownward,
+                  collisionExitMargin: activeModal.collisionExitMargin,
+                  collisionTriggerOnce: activeModal.collisionTriggerOnce,
                   variableName: (activeModal.variableName || 'score').trim() || 'score',
                   variableOperator: activeModal.variableOperator || '>=',
                   variableValue: activeModal.variableValue ?? 5,
@@ -592,27 +626,29 @@ export const RuleEventModal: React.FC<RuleEventModalProps> = ({
             </button>
           </div>
         ) : (
-          <>
-            {/* CASE 1 : COLLISIONS */}
-            <div className="bg-indigo-50/50 p-3.5 rounded-2xl border border-indigo-200/80 space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="text-xs font-black uppercase text-indigo-800 tracking-wider">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
+            {/* LIGNE 1 : COLLISIONS & CONTACTS (12 col) */}
+            <div className="lg:col-span-12 bg-indigo-50/50 p-3.5 rounded-3xl border border-indigo-200/80 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="text-[11px] font-black uppercase text-indigo-800 tracking-wider">
                   💥 Collisions &amp; Contacts entre Objets
                 </div>
-                <span className="text-[10px] font-bold text-indigo-600 bg-indigo-100 px-2 py-0.5 rounded-full">
-                  {formatRoleLabel('Avec Cible', targetHint)}
-                </span>
+                {(subjectHint || targetHint) && (
+                  <span className="text-[10px] font-bold text-indigo-600 bg-indigo-100 px-2 py-0.5 rounded-full">
+                    {formatRoleLabel('Sujet', subjectHint)} ↔ {formatRoleLabel('Cible', targetHint)}
+                  </span>
+                )}
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                 <button
                   type="button"
                   onClick={() => applyEventTrigger({ type: 'collision', phase: 'enter' })}
-                  className="p-3 bg-white hover:bg-indigo-100/60 border border-indigo-200 rounded-xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs group"
+                  className="p-3 bg-white hover:bg-indigo-100/60 border-2 border-indigo-100 hover:border-indigo-500 rounded-2xl flex items-center gap-3 text-left cursor-pointer transition-all shadow-2xs group"
                 >
-                  <div className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center text-lg shrink-0 group-hover:scale-110 transition-transform">
+                  <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center text-xl shrink-0 group-hover:scale-110 transition-transform">
                     💥
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <div className="text-xs font-black text-slate-900 group-hover:text-indigo-800">
                       Collision Entrée
                     </div>
@@ -623,12 +659,12 @@ export const RuleEventModal: React.FC<RuleEventModalProps> = ({
                 <button
                   type="button"
                   onClick={() => applyEventTrigger({ type: 'collision', phase: 'exit' })}
-                  className="p-3 bg-white hover:bg-indigo-100/60 border border-indigo-200 rounded-xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs group"
+                  className="p-3 bg-white hover:bg-indigo-100/60 border-2 border-indigo-100 hover:border-indigo-500 rounded-2xl flex items-center gap-3 text-left cursor-pointer transition-all shadow-2xs group"
                 >
-                  <div className="w-8 h-8 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center text-lg shrink-0 group-hover:scale-110 transition-transform">
+                  <div className="w-10 h-10 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center text-xl shrink-0 group-hover:scale-110 transition-transform">
                     💨
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <div className="text-xs font-black text-slate-900 group-hover:text-indigo-800">
                       Collision Sortie
                     </div>
@@ -639,12 +675,12 @@ export const RuleEventModal: React.FC<RuleEventModalProps> = ({
                 <button
                   type="button"
                   onClick={() => applyEventTrigger({ type: 'collision', phase: 'stay' })}
-                  className="p-3 bg-white hover:bg-indigo-100/60 border border-indigo-200 rounded-xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs group"
+                  className="p-3 bg-white hover:bg-indigo-100/60 border-2 border-indigo-100 hover:border-indigo-500 rounded-2xl flex items-center gap-3 text-left cursor-pointer transition-all shadow-2xs group"
                 >
-                  <div className="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center text-lg shrink-0 group-hover:scale-110 transition-transform">
+                  <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center text-xl shrink-0 group-hover:scale-110 transition-transform">
                     ⏳
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <div className="text-xs font-black text-slate-900 group-hover:text-indigo-800">
                       Contact Continu
                     </div>
@@ -655,12 +691,12 @@ export const RuleEventModal: React.FC<RuleEventModalProps> = ({
                 <button
                   type="button"
                   onClick={() => applyEventTrigger({ type: 'collision', phase: 'collision_release' })}
-                  className="p-3 bg-white hover:bg-indigo-100/60 border border-indigo-200 rounded-xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs group"
+                  className="p-3 bg-white hover:bg-indigo-100/60 border-2 border-indigo-100 hover:border-indigo-500 rounded-2xl flex items-center gap-3 text-left cursor-pointer transition-all shadow-2xs group"
                 >
-                  <div className="w-8 h-8 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center text-lg shrink-0 group-hover:scale-110 transition-transform">
+                  <div className="w-10 h-10 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center text-xl shrink-0 group-hover:scale-110 transition-transform">
                     🎯
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <div className="text-xs font-black text-slate-900 group-hover:text-indigo-800">
                       {formatRoleLabel('Lâché sur Cible', targetHint)}
                     </div>
@@ -668,319 +704,327 @@ export const RuleEventModal: React.FC<RuleEventModalProps> = ({
                   </div>
                 </button>
               </div>
+            </div>
 
-              {/* Options avancées directionnelles, anti-boucle & stabilité collision */}
-              <div className="mt-2 pt-2.5 border-t border-indigo-200/70 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <label className="flex items-center gap-2 text-[11px] font-bold text-indigo-900">
-                    <span>Marge séparation (anti-boucle) :</span>
-                    <input
-                      type="number"
-                      step="any"
-                      value={rule.trigger.collisionExitMargin ?? 10}
-                      onChange={(e) => {
-                        const v = parseFloat(e.target.value);
-                        if (Number.isFinite(v)) {
-                          updateRule(rule.id, {
-                            trigger: {
-                              ...rule.trigger,
-                              collisionExitMargin: v,
-                            },
-                          });
-                        }
-                      }}
-                      className="w-16 px-2 py-1 text-center text-xs font-bold bg-white border border-indigo-200 rounded-lg outline-none focus:border-indigo-500"
-                    />
-                    <span className="text-[10px] font-normal text-indigo-700">px</span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateRule(rule.id, {
-                        trigger: {
-                          ...rule.trigger,
-                          collisionTriggerOnce: !rule.trigger.collisionTriggerOnce,
-                        },
-                      })
-                    }
-                    className={`px-3 py-1.5 rounded-xl text-[11px] font-black border transition-all cursor-pointer ${
-                      rule.trigger.collisionTriggerOnce
-                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
-                        : 'bg-white text-slate-700 border-indigo-200 hover:bg-indigo-100/60'
-                    }`}
-                  >
-                    {rule.trigger.collisionTriggerOnce
-                      ? '✓ Déclencher 1 seule fois par paire'
-                      : '1× seule fois par paire'}
-                  </button>
-                </div>
+            {/* LIGNE 2 : AIMANT / SNAP (7 col) + ARRIVÉE SUR CIBLE (5 col) */}
+            <div className="lg:col-span-7 bg-cyan-50/60 p-3.5 rounded-3xl border border-cyan-300/80 flex flex-col gap-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-black uppercase text-cyan-900 tracking-wider">
+                  🧲 Aimant / Snap
+                </span>
+                {(subjectHint || targetHint) && (
+                  <span className="text-[10px] font-bold text-cyan-800 bg-cyan-100 px-2 py-0.5 rounded-full">
+                    {formatRoleLabel('Sujet', subjectHint)} → {formatRoleLabel('Cible', targetHint)}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 flex-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    applyEventTrigger({
+                      type: 'snap',
+                      phase: 'enter',
+                      targetMode: rule.trigger.targetMode || 'any',
+                    })
+                  }
+                  className="p-3 bg-white hover:bg-cyan-100/70 border-2 border-cyan-200 hover:border-cyan-500 rounded-2xl flex items-center gap-3 text-left cursor-pointer transition-all shadow-2xs group"
+                >
+                  <div className="w-10 h-10 rounded-xl bg-cyan-100 text-cyan-700 flex items-center justify-center text-xl shrink-0 group-hover:scale-110 transition-transform">
+                    🧲
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-black text-slate-900">Quand il s&apos;aimante (Snap)</div>
+                    <div className="text-[10px] text-slate-500 leading-tight mt-0.5">
+                      Verrouillage sur une cible aimantée
+                    </div>
+                  </div>
+                </button>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    value={rule.trigger.collisionSide || 'any'}
-                    onChange={(e) =>
-                      updateRule(rule.id, {
-                        trigger: { ...rule.trigger, collisionSide: e.target.value as any },
-                      })
-                    }
-                    className="px-2 py-1 text-[11px] font-bold bg-white border border-indigo-200 rounded-lg text-slate-800 outline-none cursor-pointer"
-                    title="Filtrer le côté du contact (collider carré)"
-                  >
-                    <option value="any">Côté : Tous</option>
-                    <option value="top">↑ Haut</option>
-                    <option value="bottom">↓ Bas</option>
-                    <option value="left">← Gauche</option>
-                    <option value="right">→ Droite</option>
-                    <option value="horizontal">↔ Horizontal</option>
-                    <option value="vertical">↕ Vertical</option>
-                  </select>
-                  <select
-                    value={rule.trigger.collisionSideTarget || 'subject'}
-                    onChange={(e) =>
-                      updateRule(rule.id, {
-                        trigger: { ...rule.trigger, collisionSideTarget: e.target.value as any },
-                      })
-                    }
-                    className="px-2 py-1 text-[11px] font-bold bg-white border border-indigo-200 rounded-lg text-slate-800 outline-none cursor-pointer"
-                  >
-                    <option value="subject">Mesuré sur : {formatRoleLabel('Sujet', subjectHint)}</option>
-                    <option value="target">Mesuré sur : {formatRoleLabel('Cible', targetHint)}</option>
-                  </select>
-                  <label className="flex items-center gap-1.5 text-[11px] font-bold text-indigo-900 cursor-pointer ml-auto">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(rule.trigger.collisionRequireDownward)}
-                      onChange={(e) =>
-                        updateRule(rule.id, {
-                          trigger: {
-                            ...rule.trigger,
-                            collisionRequireDownward: e.target.checked,
-                          },
-                        })
-                      }
-                      className="rounded border-indigo-300 text-indigo-600"
-                    />
-                    <span>Chute requise (stomp)</span>
-                  </label>
-                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    applyEventTrigger({
+                      type: 'snap',
+                      phase: 'exit',
+                      targetMode: rule.trigger.targetMode || 'any',
+                    })
+                  }
+                  className="p-3 bg-white hover:bg-cyan-100/70 border-2 border-cyan-200 hover:border-cyan-500 rounded-2xl flex items-center gap-3 text-left cursor-pointer transition-all shadow-2xs group"
+                >
+                  <div className="w-10 h-10 rounded-xl bg-cyan-100 text-cyan-700 flex items-center justify-center text-xl shrink-0 group-hover:scale-110 transition-transform">
+                    🔓
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-black text-slate-900">Quand il se détache (Unsnap)</div>
+                    <div className="text-[10px] text-slate-500 leading-tight mt-0.5">
+                      Retrait ou libération du snap
+                    </div>
+                  </div>
+                </button>
               </div>
             </div>
 
-            {/* CASE 2 : CLICS */}
-            <div className="bg-purple-50/50 p-3.5 rounded-2xl border border-purple-200/80 space-y-2">
-              <div className="text-xs font-black uppercase text-purple-800 tracking-wider">
+            <div className="lg:col-span-5 bg-lime-50/60 p-3.5 rounded-3xl border border-lime-300/80 flex flex-col gap-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-black uppercase text-lime-900 tracking-wider">
+                  🏁 {formatRoleLabel('Arrivée sur Cible', targetHint)}
+                </span>
+                <span className="text-[10px] font-bold text-lime-800 bg-lime-100 px-2 py-0.5 rounded-full">
+                  Suivre / Aller vers
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  applyEventTrigger({
+                    type: 'target_arrived',
+                    phase: 'target_arrived',
+                    targetMode: rule.trigger.targetMode || 'any',
+                  })
+                }
+                className="flex-1 p-3 bg-white hover:bg-lime-100/70 border-2 border-lime-200 hover:border-lime-500 rounded-2xl flex items-center gap-3 text-left cursor-pointer transition-all shadow-2xs group"
+              >
+                <div className="w-10 h-10 rounded-xl bg-lime-100 text-lime-700 flex items-center justify-center text-xl shrink-0 group-hover:scale-110 transition-transform">
+                  🏁
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-black text-slate-900">Arrivé sur sa cible</div>
+                  <div className="text-[10px] text-slate-500 leading-tight mt-0.5">
+                    Cible, souris ou coordonnée atteinte
+                  </div>
+                </div>
+              </button>
+            </div>
+
+            {/* LIGNE 3 : CLICS (5 col) + SURVOL (4 col) + GLISSER-DÉPOSER (3 col) */}
+            <div className="lg:col-span-5 bg-purple-50/50 p-3.5 rounded-3xl border border-purple-200/80 flex flex-col gap-2.5">
+              <div className="text-[11px] font-black uppercase text-purple-800 tracking-wider">
                 👆 Clics &amp; Pointeur
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="grid grid-cols-3 gap-2 flex-1">
                 <button
                   type="button"
                   onClick={() => applyEventTrigger({ type: 'click', phase: 'click' })}
-                  className="p-3 bg-white hover:bg-purple-100/60 border border-purple-200 rounded-xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs group"
+                  className="p-2.5 bg-white hover:bg-purple-100/60 border-2 border-purple-100 hover:border-purple-500 rounded-2xl flex flex-col justify-between gap-1.5 text-left cursor-pointer transition-all shadow-2xs group"
                 >
-                  <div className="w-8 h-8 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center text-lg shrink-0 group-hover:scale-110 transition-transform">
+                  <div className="w-8 h-8 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center text-lg group-hover:scale-110 transition-transform">
                     👆
                   </div>
                   <div>
-                    <div className="text-xs font-black text-slate-900 group-hover:text-purple-800">
+                    <div className="text-xs font-black text-slate-900 group-hover:text-purple-800 leading-tight">
                       Clic Complet
                     </div>
-                    <div className="text-[10px] text-slate-500">Click classique</div>
+                    <div className="text-[9px] text-slate-500 mt-0.5">Clic complet</div>
                   </div>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => applyEventTrigger({ type: 'click', phase: 'down' })}
-                  className="p-3 bg-white hover:bg-purple-100/60 border border-purple-200 rounded-xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs group"
+                  className="p-2.5 bg-white hover:bg-purple-100/60 border-2 border-purple-100 hover:border-purple-500 rounded-2xl flex flex-col justify-between gap-1.5 text-left cursor-pointer transition-all shadow-2xs group"
                 >
-                  <div className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center text-lg shrink-0 group-hover:scale-110 transition-transform">
+                  <div className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center text-lg group-hover:scale-110 transition-transform">
                     👇
                   </div>
                   <div>
-                    <div className="text-xs font-black text-slate-900 group-hover:text-purple-800">
+                    <div className="text-xs font-black text-slate-900 group-hover:text-purple-800 leading-tight">
                       Appui (Down)
                     </div>
-                    <div className="text-[10px] text-slate-500">Pression bouton</div>
+                    <div className="text-[9px] text-slate-500 mt-0.5">Pression bouton</div>
                   </div>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => applyEventTrigger({ type: 'click', phase: 'up' })}
-                  className="p-3 bg-white hover:bg-purple-100/60 border border-purple-200 rounded-xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs group"
+                  className="p-2.5 bg-white hover:bg-purple-100/60 border-2 border-purple-100 hover:border-purple-500 rounded-2xl flex flex-col justify-between gap-1.5 text-left cursor-pointer transition-all shadow-2xs group"
                 >
-                  <div className="w-8 h-8 rounded-lg bg-violet-100 text-violet-700 flex items-center justify-center text-lg shrink-0 group-hover:scale-110 transition-transform">
+                  <div className="w-8 h-8 rounded-lg bg-violet-100 text-violet-700 flex items-center justify-center text-lg group-hover:scale-110 transition-transform">
                     🖐️
                   </div>
                   <div>
-                    <div className="text-xs font-black text-slate-900 group-hover:text-purple-800">
+                    <div className="text-xs font-black text-slate-900 group-hover:text-purple-800 leading-tight">
                       Relâché (Up)
                     </div>
-                    <div className="text-[10px] text-slate-500">Relâchement bouton</div>
+                    <div className="text-[9px] text-slate-500 mt-0.5">Relâchement</div>
                   </div>
                 </button>
               </div>
             </div>
 
-            {/* CASE 3 & 4 : SURVOL & GLISSER */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {/* SURVOL SOURIS */}
-              <div className="bg-amber-50/50 p-3.5 rounded-2xl border border-amber-200/80 space-y-2">
-                <div className="text-xs font-black uppercase text-amber-800 tracking-wider">
-                  👀 Survol Souris (Hover)
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => applyEventTrigger({ type: 'hover', phase: 'hover_enter' })}
-                    className="p-2.5 bg-white hover:bg-amber-100/60 border border-amber-200 rounded-xl flex items-center gap-2 text-left cursor-pointer transition-all shadow-2xs group"
-                  >
-                    <div className="w-7 h-7 rounded-md bg-amber-100 text-amber-700 flex items-center justify-center text-sm shrink-0">
-                      👀
-                    </div>
-                    <div>
-                      <div className="text-xs font-black text-slate-900">Entrée</div>
-                      <div className="text-[9px] text-slate-500">Hover Enter</div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => applyEventTrigger({ type: 'hover', phase: 'hover_exit' })}
-                    className="p-2.5 bg-white hover:bg-amber-100/60 border border-amber-200 rounded-xl flex items-center gap-2 text-left cursor-pointer transition-all shadow-2xs group"
-                  >
-                    <div className="w-7 h-7 rounded-md bg-amber-100 text-amber-700 flex items-center justify-center text-sm shrink-0">
-                      🏃
-                    </div>
-                    <div>
-                      <div className="text-xs font-black text-slate-900">Sortie</div>
-                      <div className="text-[9px] text-slate-500">Hover Exit</div>
-                    </div>
-                  </button>
-                </div>
+            <div className="lg:col-span-4 bg-amber-50/50 p-3.5 rounded-3xl border border-amber-200/80 flex flex-col gap-2.5">
+              <div className="text-[11px] font-black uppercase text-amber-800 tracking-wider">
+                👀 Survol Souris (Hover)
               </div>
-
-              {/* GLISSER-DÉPOSER */}
-              <div className="bg-emerald-50/50 p-3.5 rounded-2xl border border-emerald-200/80 space-y-2">
-                <div className="text-xs font-black uppercase text-emerald-800 tracking-wider">
-                  🫳 Glisser-Déposer libre
-                </div>
+              <div className="grid grid-cols-2 gap-2 flex-1">
                 <button
                   type="button"
-                  onClick={() => applyEventTrigger({ type: 'drag', phase: 'drag_release' })}
-                  className="w-full p-2.5 bg-white hover:bg-emerald-100/60 border border-emerald-200 rounded-xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs group"
+                  onClick={() => applyEventTrigger({ type: 'hover', phase: 'hover_enter' })}
+                  className="p-2.5 bg-white hover:bg-amber-100/60 border-2 border-amber-100 hover:border-amber-500 rounded-2xl flex flex-col justify-between gap-1.5 text-left cursor-pointer transition-all shadow-2xs group"
                 >
-                  <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center text-lg shrink-0">
-                    🫳
+                  <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center text-lg group-hover:scale-110 transition-transform">
+                    👀
                   </div>
                   <div>
-                    <div className="text-xs font-black text-slate-900">Relâcher libre (Drop)</div>
-                    <div className="text-[10px] text-slate-500">Lâcher n'importe où sur le canvas</div>
+                    <div className="text-xs font-black text-slate-900">Entrée</div>
+                    <div className="text-[9px] text-slate-500 mt-0.5">Hover Enter</div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => applyEventTrigger({ type: 'hover', phase: 'hover_exit' })}
+                  className="p-2.5 bg-white hover:bg-amber-100/60 border-2 border-amber-100 hover:border-amber-500 rounded-2xl flex flex-col justify-between gap-1.5 text-left cursor-pointer transition-all shadow-2xs group"
+                >
+                  <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center text-lg group-hover:scale-110 transition-transform">
+                    🏃
+                  </div>
+                  <div>
+                    <div className="text-xs font-black text-slate-900">Sortie</div>
+                    <div className="text-[9px] text-slate-500 mt-0.5">Hover Exit</div>
                   </div>
                 </button>
               </div>
             </div>
 
-            {/* CASE 5 & 6 : MINUTEURS & CLAVIER */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {/* MINUTEURS */}
-              <div className="bg-cyan-50/50 p-3.5 rounded-2xl border border-cyan-200/80 space-y-2">
-                <div className="text-xs font-black uppercase text-cyan-800 tracking-wider">
-                  ⏱️ Minuteurs &amp; Chronomètres
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setActiveModal({
-                        ...activeModal,
-                        triggerType: 'timer',
-                        timerInterval: activeModal.timerInterval ?? 3,
-                        timerType: 'once',
-                        subStep: 'config_event_params',
-                      })
-                    }
-                    className="p-2.5 bg-white hover:bg-cyan-100/60 border border-cyan-200 rounded-xl text-left cursor-pointer transition-all shadow-2xs"
-                  >
-                    <div className="text-sm mb-0.5">⏱️</div>
-                    <div className="text-xs font-black text-slate-900">Après X sec</div>
-                    <div className="text-[9px] text-slate-500">Timer unique →</div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setActiveModal({
-                        ...activeModal,
-                        triggerType: 'timer',
-                        timerInterval: activeModal.timerInterval ?? 2,
-                        timerType: 'repeat',
-                        subStep: 'config_event_params',
-                      })
-                    }
-                    className="p-2.5 bg-white hover:bg-cyan-100/60 border border-cyan-200 rounded-xl text-left cursor-pointer transition-all shadow-2xs"
-                  >
-                    <div className="text-sm mb-0.5">🔄</div>
-                    <div className="text-xs font-black text-slate-900">Toutes les X sec</div>
-                    <div className="text-[9px] text-slate-500">Timer récurrent →</div>
-                  </button>
-                </div>
+            <div className="lg:col-span-3 bg-emerald-50/50 p-3.5 rounded-3xl border border-emerald-200/80 flex flex-col gap-2.5">
+              <div className="text-[11px] font-black uppercase text-emerald-800 tracking-wider">
+                🫳 Glisser-Déposer
               </div>
-
-              {/* CLAVIER */}
-              <div className="bg-slate-100/80 p-3.5 rounded-2xl border border-slate-300 space-y-2">
-                <div className="text-xs font-black uppercase text-slate-800 tracking-wider">
-                  ⌨️ Touches du Clavier
+              <button
+                type="button"
+                onClick={() => applyEventTrigger({ type: 'drag', phase: 'drag_release' })}
+                className="flex-1 p-3 bg-white hover:bg-emerald-100/60 border-2 border-emerald-100 hover:border-emerald-500 rounded-2xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs group"
+              >
+                <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-xl shrink-0 group-hover:scale-110 transition-transform">
+                  🫳
                 </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-black text-slate-900 leading-tight">Relâcher libre</div>
+                  <div className="text-[9px] text-slate-500 mt-0.5">Drop sur le canvas</div>
+                </div>
+              </button>
+            </div>
+
+            {/* LIGNE 4 : MINUTEURS (7 col) + CLAVIER (5 col) */}
+            <div className="lg:col-span-7 bg-cyan-50/50 p-3.5 rounded-3xl border border-cyan-200/80 flex flex-col gap-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-black uppercase text-cyan-800 tracking-wider">
+                  ⏱️ Minuteurs &amp; Chronomètres
+                </span>
+                <span className="text-[10px] font-bold text-cyan-700 bg-cyan-100 px-2 py-0.5 rounded-full">
+                  Global ⚡
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 flex-1">
                 <button
                   type="button"
                   onClick={() =>
                     setActiveModal({
                       ...activeModal,
-                      triggerType: 'keyboard',
-                      triggerPhase:
-                        modalTriggerPhase === 'up' || modalTriggerPhase === 'key_up'
-                          ? 'up'
-                          : 'down',
-                      subStep: 'key_picker',
+                      triggerType: 'timer',
+                      timerInterval: activeModal.timerInterval ?? 3,
+                      timerType: 'once',
+                      subStep: 'config_event_params',
                     })
                   }
-                  className="w-full p-2.5 bg-white hover:bg-indigo-50 border border-slate-300 hover:border-indigo-500 rounded-xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs group"
+                  className="p-3 bg-white hover:bg-cyan-100/60 border-2 border-cyan-100 hover:border-cyan-500 rounded-2xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs"
                 >
-                  <div className="w-9 h-9 rounded-lg bg-slate-200 text-slate-800 flex items-center justify-center text-xl shrink-0">
-                    ⌨️
+                  <div className="w-9 h-9 rounded-xl bg-cyan-100 text-cyan-700 flex items-center justify-center text-lg shrink-0">
+                    ⏱️
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-black text-slate-900 group-hover:text-indigo-800">
-                      Touche de Clavier
-                    </div>
-                    <div className="text-[10px] text-slate-500">
-                      Espace, Flèches, Z/Q/S/D, Entrée... →
-                    </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-black text-slate-900">Après X sec</div>
+                    <div className="text-[10px] text-slate-500">Timer unique →</div>
                   </div>
-                  <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 shrink-0" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveModal({
+                      ...activeModal,
+                      triggerType: 'timer',
+                      timerInterval: activeModal.timerInterval ?? 2,
+                      timerType: 'repeat',
+                      subStep: 'config_event_params',
+                    })
+                  }
+                  className="p-3 bg-white hover:bg-cyan-100/60 border-2 border-cyan-100 hover:border-cyan-500 rounded-2xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-cyan-100 text-cyan-700 flex items-center justify-center text-lg shrink-0">
+                    🔄
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-black text-slate-900">Toutes les X sec</div>
+                    <div className="text-[10px] text-slate-500">Timer récurrent →</div>
+                  </div>
                 </button>
               </div>
             </div>
 
-            {/* CASE 7, 8, 9, 10 : ÉTAT, PROXIMITÉ, BORDS, SCORE */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-              <div className="bg-violet-50/50 p-3 rounded-2xl border border-violet-200 space-y-1.5">
-                <div className="text-[11px] font-black uppercase text-violet-800">🔄 Changement d'État</div>
+            <div className="lg:col-span-5 bg-slate-100/80 p-3.5 rounded-3xl border border-slate-300 flex flex-col gap-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-black uppercase text-slate-800 tracking-wider">
+                  ⌨️ Touches du Clavier
+                </span>
+                <span className="text-[10px] font-bold text-slate-700 bg-slate-200 px-2 py-0.5 rounded-full">
+                  Global ⚡
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveModal({
+                    ...activeModal,
+                    triggerType: 'keyboard',
+                    triggerPhase:
+                      modalTriggerPhase === 'up' || modalTriggerPhase === 'key_up'
+                        ? 'up'
+                        : 'down',
+                    subStep: 'key_picker',
+                  })
+                }
+                className="flex-1 p-3 bg-white hover:bg-indigo-50 border-2 border-slate-300 hover:border-indigo-500 rounded-2xl flex items-center gap-3 text-left cursor-pointer transition-all shadow-2xs group"
+              >
+                <div className="w-10 h-10 rounded-xl bg-slate-200 text-slate-800 flex items-center justify-center text-xl shrink-0">
+                  ⌨️
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-black text-slate-900 group-hover:text-indigo-800">
+                    Touche de Clavier
+                  </div>
+                  <div className="text-[10px] text-slate-500">
+                    Espace, Flèches, Z/Q/S/D, Entrée… →
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 shrink-0" />
+              </button>
+            </div>
+
+            {/* LIGNE 5 : ÉTAT, PROXIMITÉ, BORDS, SCORE, JOINT & CAMÉRA (3×2 symétrique) */}
+            <div className="lg:col-span-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className="bg-violet-50/50 p-3.5 rounded-2xl border border-violet-200 flex flex-col gap-2">
+                <div className="text-[11px] font-black uppercase text-violet-800 tracking-wider">
+                  🔄 Changement d&apos;État
+                </div>
                 <button
                   type="button"
                   onClick={() => applyEventTrigger({ type: 'state_change' })}
-                  className="w-full p-2 bg-white hover:bg-violet-100 border border-violet-200 rounded-xl flex items-center gap-2 text-left cursor-pointer transition-all shadow-2xs"
+                  className="flex-1 p-2.5 bg-white hover:bg-violet-100 border border-violet-200 rounded-xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs"
                 >
-                  <span className="text-lg">✨</span>
-                  <div>
+                  <span className="text-xl shrink-0">✨</span>
+                  <div className="min-w-0">
                     <div className="text-xs font-black text-slate-900">Nouveau statut</div>
-                    <div className="text-[9px] text-slate-500">Passe à l'état X</div>
+                    <div className="text-[10px] text-slate-500">Passe à l&apos;état X</div>
                   </div>
                 </button>
               </div>
 
-              <div className="bg-sky-50/50 p-3 rounded-2xl border border-sky-200 space-y-1.5">
-                <div className="text-[11px] font-black uppercase text-sky-800">📏 Proximité</div>
+              <div className="bg-sky-50/50 p-3.5 rounded-2xl border border-sky-200 flex flex-col gap-2">
+                <div className="text-[11px] font-black uppercase text-sky-800 tracking-wider">
+                  📏 Proximité
+                </div>
                 <button
                   type="button"
                   onClick={() =>
@@ -991,18 +1035,22 @@ export const RuleEventModal: React.FC<RuleEventModalProps> = ({
                       subStep: 'config_event_params',
                     })
                   }
-                  className="w-full p-2 bg-white hover:bg-sky-100 border border-sky-200 rounded-xl flex items-center gap-2 text-left cursor-pointer transition-all shadow-2xs"
+                  className="flex-1 p-2.5 bg-white hover:bg-sky-100 border border-sky-200 rounded-xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs"
                 >
-                  <span className="text-lg">📏</span>
-                  <div>
-                    <div className="text-xs font-black text-slate-900">{formatRoleLabel('Approche Cible', targetHint)}</div>
-                    <div className="text-[9px] text-slate-500">Rayon en px →</div>
+                  <span className="text-xl shrink-0">📏</span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-black text-slate-900">
+                      {formatRoleLabel('Approche Cible', targetHint)}
+                    </div>
+                    <div className="text-[10px] text-slate-500">Rayon en px →</div>
                   </div>
                 </button>
               </div>
 
-              <div className="bg-rose-50/50 p-3 rounded-2xl border border-rose-200 space-y-1.5">
-                <div className="text-[11px] font-black uppercase text-rose-800">🖼️ Bords (Monde / Cadre)</div>
+              <div className="bg-rose-50/50 p-3.5 rounded-2xl border border-rose-200 flex flex-col gap-2">
+                <div className="text-[11px] font-black uppercase text-rose-800 tracking-wider">
+                  🖼️ Bords (Monde / Cadre)
+                </div>
                 <button
                   type="button"
                   onClick={() =>
@@ -1014,18 +1062,20 @@ export const RuleEventModal: React.FC<RuleEventModalProps> = ({
                       subStep: 'config_event_params',
                     })
                   }
-                  className="w-full p-2 bg-white hover:bg-rose-100 border border-rose-200 rounded-xl flex items-center gap-2 text-left cursor-pointer transition-all shadow-2xs"
+                  className="flex-1 p-2.5 bg-white hover:bg-rose-100 border border-rose-200 rounded-xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs"
                 >
-                  <span className="text-lg">🖼️</span>
-                  <div>
+                  <span className="text-xl shrink-0">🖼️</span>
+                  <div className="min-w-0">
                     <div className="text-xs font-black text-slate-900">Touche le Bord</div>
-                    <div className="text-[9px] text-slate-500">Monde ou Cadre visible →</div>
+                    <div className="text-[10px] text-slate-500">Monde ou Cadre visible →</div>
                   </div>
                 </button>
               </div>
 
-              <div className="bg-amber-50/50 p-3 rounded-2xl border border-amber-200 space-y-1.5">
-                <div className="text-[11px] font-black uppercase text-amber-800">📊 Score &amp; Variables</div>
+              <div className="bg-amber-50/50 p-3.5 rounded-2xl border border-amber-200 flex flex-col gap-2">
+                <div className="text-[11px] font-black uppercase text-amber-800 tracking-wider">
+                  📊 Score &amp; Variables
+                </div>
                 <button
                   type="button"
                   onClick={() =>
@@ -1039,115 +1089,51 @@ export const RuleEventModal: React.FC<RuleEventModalProps> = ({
                       subStep: 'config_event_params',
                     })
                   }
-                  className="w-full p-2 bg-white hover:bg-amber-100 border border-amber-200 rounded-xl flex items-center gap-2 text-left cursor-pointer transition-all shadow-2xs"
+                  className="flex-1 p-2.5 bg-white hover:bg-amber-100 border border-amber-200 rounded-xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs"
                 >
-                  <span className="text-lg">📊</span>
-                  <div>
+                  <span className="text-xl shrink-0">📊</span>
+                  <div className="min-w-0">
                     <div className="text-xs font-black text-slate-900">Variable &amp; Score</div>
-                    <div className="text-[9px] text-slate-500">Seuil ou changement →</div>
+                    <div className="text-[10px] text-slate-500">Seuil ou changement →</div>
                   </div>
                 </button>
               </div>
 
-              <div className="bg-red-50/50 p-3 rounded-2xl border border-red-200 space-y-1.5 sm:col-span-2">
-                <div className="text-[11px] font-black uppercase text-red-800">⛓️‍💥 Rupture de Joint</div>
+              <div className="bg-red-50/50 p-3.5 rounded-2xl border border-red-200 flex flex-col gap-2">
+                <div className="text-[11px] font-black uppercase text-red-800 tracking-wider">
+                  ⛓️‍💥 Rupture de Joint
+                </div>
                 <button
                   type="button"
                   onClick={() => applyEventTrigger({ type: 'joint_break', phase: 'joint_break' })}
-                  className="w-full p-2 bg-white hover:bg-red-100/70 border border-red-200 rounded-xl flex items-center gap-2 text-left cursor-pointer transition-all shadow-2xs"
+                  className="flex-1 p-2.5 bg-white hover:bg-red-100/70 border border-red-200 rounded-xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs"
                 >
-                  <span className="text-lg">⛓️‍💥</span>
-                  <div>
+                  <span className="text-xl shrink-0">⛓️‍💥</span>
+                  <div className="min-w-0">
                     <div className="text-xs font-black text-slate-900">Quand le joint casse</div>
-                    <div className="text-[9px] text-slate-500">Traction excessive ou secousses</div>
+                    <div className="text-[10px] text-slate-500">Traction excessive ou secousses</div>
                   </div>
                 </button>
               </div>
 
-              <div className="bg-teal-50/50 p-3 rounded-2xl border border-teal-200 space-y-1.5 sm:col-span-2">
-                <div className="text-[11px] font-black uppercase text-teal-800">🎥 Caméra</div>
+              <div className="bg-teal-50/50 p-3.5 rounded-2xl border border-teal-200 flex flex-col gap-2">
+                <div className="text-[11px] font-black uppercase text-teal-800 tracking-wider">
+                  🎥 Caméra
+                </div>
                 <button
                   type="button"
                   onClick={() => applyEventTrigger({ type: 'camera_follow', phase: 'camera_follow' })}
-                  className="w-full p-2 bg-white hover:bg-teal-100/70 border border-teal-200 rounded-xl flex items-center gap-2 text-left cursor-pointer transition-all shadow-2xs"
+                  className="flex-1 p-2.5 bg-white hover:bg-teal-100/70 border border-teal-200 rounded-xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs"
                 >
-                  <span className="text-lg">🎥</span>
-                  <div>
+                  <span className="text-xl shrink-0">🎥</span>
+                  <div className="min-w-0">
                     <div className="text-xs font-black text-slate-900">Caméra suit une entité</div>
-                    <div className="text-[9px] text-slate-500">Déclenché quand la cible suivie change</div>
+                    <div className="text-[10px] text-slate-500">Déclenché quand la cible suivie change</div>
                   </div>
                 </button>
-              </div>
-
-              <div className="bg-lime-50/60 p-3 rounded-2xl border border-lime-300/80 space-y-1.5 sm:col-span-4">
-                <div className="text-[11px] font-black uppercase text-lime-900">🏁 {formatRoleLabel('Arrivée sur Cible', targetHint)} (Suivre / Aller vers)</div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    applyEventTrigger({
-                      type: 'target_arrived',
-                      phase: 'target_arrived',
-                      targetMode: rule.trigger.targetMode || 'any',
-                    })
-                  }
-                  className="w-full p-2.5 bg-white hover:bg-lime-100/70 border border-lime-300 rounded-xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs"
-                >
-                  <span className="text-lg">🏁</span>
-                  <div>
-                    <div className="text-xs font-black text-slate-900">Arrivé sur sa cible</div>
-                    <div className="text-[9px] text-slate-500">
-                      Quand une entité Suivre / Aller vers atteint sa cible (ou la souris / coordonnée)
-                    </div>
-                  </div>
-                </button>
-              </div>
-
-              <div className="bg-cyan-50/60 p-3 rounded-2xl border border-cyan-300/80 space-y-1.5 sm:col-span-4">
-                <div className="text-[11px] font-black uppercase text-cyan-900">🧲 Aimant / Snap</div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      applyEventTrigger({
-                        type: 'snap',
-                        phase: 'enter',
-                        targetMode: rule.trigger.targetMode || 'any',
-                      })
-                    }
-                    className="p-2.5 bg-white hover:bg-cyan-100/70 border border-cyan-300 rounded-xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs"
-                  >
-                    <span className="text-lg">🧲</span>
-                    <div>
-                      <div className="text-xs font-black text-slate-900">Quand il s&apos;aimante (Snap)</div>
-                      <div className="text-[9px] text-slate-500">
-                        Lorsqu&apos;un objet vient se coller sur une cible
-                      </div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      applyEventTrigger({
-                        type: 'snap',
-                        phase: 'exit',
-                        targetMode: rule.trigger.targetMode || 'any',
-                      })
-                    }
-                    className="p-2.5 bg-white hover:bg-cyan-100/70 border border-cyan-300 rounded-xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs"
-                  >
-                    <span className="text-lg">🔓</span>
-                    <div>
-                      <div className="text-xs font-black text-slate-900">Quand il se détache (Unsnap)</div>
-                      <div className="text-[9px] text-slate-500">
-                        Lorsque l&apos;objet aimanté est arraché ou libéré
-                      </div>
-                    </div>
-                  </button>
-                </div>
               </div>
             </div>
-          </>
+          </div>
         )}
       </div>
     </div>

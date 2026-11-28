@@ -999,7 +999,9 @@ export function SceneGizmoOverlay({ mousePosRef }: SceneGizmoOverlayProps) {
               ? getSnapAnchorWorldPoint(
                   entity,
                   snapBeh.sourceAnchor || 'center',
-                  snapBeh.customSourceAnchor
+                  snapBeh.customSourceAnchor,
+                  undefined,
+                  snapBeh.sourceAnchorBounds || 'visual'
                 )
               : null;
             const targetPinRef =
@@ -1007,7 +1009,13 @@ export function SceneGizmoOverlay({ mousePosRef }: SceneGizmoOverlayProps) {
                 ? Object.values(entities).find((cand) => matchesSnapFilter(entity.id, cand, snapBeh))
                 : undefined;
             const targetPinWorld = targetPinRef
-              ? getSnapAnchorWorldPoint(targetPinRef, 'custom_canvas', snapBeh.customTargetAnchor)
+              ? getSnapAnchorWorldPoint(
+                  targetPinRef,
+                  'custom_canvas',
+                  snapBeh.customTargetAnchor,
+                  undefined,
+                  snapBeh.targetAnchorBounds || 'visual'
+                )
               : null;
 
             elements.push(
@@ -1188,6 +1196,7 @@ export function SceneGizmoOverlay({ mousePosRef }: SceneGizmoOverlayProps) {
                 const originRes = computeRelativeParticleOrigin({
                   entity,
                   anchor: emitter.anchor || 'center',
+                  boundsSource: emitter.anchorBoundsSource || 'visual',
                   offsetX: emitter.offsetX ?? 0,
                   offsetY: emitter.offsetY ?? 0,
                   baseAngleDeg: emitter.angle ?? -90,

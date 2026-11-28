@@ -581,6 +581,8 @@ export function snapEntityToTargetRuntime(params: {
   snapAlignment?: 'center' | 'anchor_offset' | 'edge_closest';
   sourceAnchor?: SnapAnchorPreset;
   targetAnchor?: SnapAnchorPreset;
+  sourceAnchorBounds?: 'visual' | 'collider';
+  targetAnchorBounds?: 'visual' | 'collider';
   customSourceAnchor?: Position;
   customTargetAnchor?: Position;
   offsetX?: number;
@@ -613,6 +615,8 @@ export function snapEntityToTargetRuntime(params: {
     snapAlignment: params.snapAlignment || snapConfig?.snapAlignment || 'center',
     sourceAnchor: params.sourceAnchor || snapConfig?.sourceAnchor || 'center',
     targetAnchor: params.targetAnchor || snapConfig?.targetAnchor || 'center',
+    sourceAnchorBounds: params.sourceAnchorBounds || snapConfig?.sourceAnchorBounds || 'visual',
+    targetAnchorBounds: params.targetAnchorBounds || snapConfig?.targetAnchorBounds || 'visual',
     customSourceAnchor: params.customSourceAnchor ?? snapConfig?.customSourceAnchor,
     customTargetAnchor: params.customTargetAnchor ?? snapConfig?.customTargetAnchor,
     offsetX: params.offsetX ?? snapConfig?.offsetX ?? 0,
@@ -2369,9 +2373,7 @@ export function stepMatterPhysics(params: {
       if (initRes.parentMutation) {
         snapParentMutations.push(initRes.parentMutation);
       }
-      if (initRes.snapEvent) {
-        snapEvents.push({ subjectId: ent.id, ...initRes.snapEvent });
-      }
+      // Pré-attachement silencieux au démarrage : ne pas déclencher d'événement RuleBook "snap"
       if (initRes.stateChange && !stateChanges[ent.id]) {
         stateChanges[ent.id] = initRes.stateChange;
       }
@@ -2937,7 +2939,8 @@ export function stepMatterPhysics(params: {
       targetEnt,
       useAnchorOffset ? snapCfg.targetAnchor || 'center' : 'center',
       snapCfg.customTargetAnchor,
-      0
+      0,
+      snapCfg.targetAnchorBounds || 'visual'
     );
     const rawOffX = snapCfg.offsetX ?? 0;
     const rawOffY = snapCfg.offsetY ?? 0;
@@ -2964,7 +2967,8 @@ export function stepMatterPhysics(params: {
       entity,
       useAnchorOffset ? snapCfg.sourceAnchor || 'center' : 'center',
       snapCfg.customSourceAnchor,
-      0
+      0,
+      snapCfg.sourceAnchorBounds || 'visual'
     );
     const sEffPivot = resolveEffectivePivot(entity, entity.states[entity.currentStateId]);
     const sCOffset = colliderOffsets.get(entity.id) || {
@@ -5606,7 +5610,8 @@ export function stepMatterPhysics(params: {
           probeEntity,
           snapBeh.sourceAnchor || 'center',
           snapBeh.customSourceAnchor,
-          newRot
+          newRot,
+          snapBeh.sourceAnchorBounds || 'visual'
         );
         debugSnapMagnets.set(entity.id, {
           center: recCenter,
@@ -5644,7 +5649,8 @@ export function stepMatterPhysics(params: {
             probeEntity,
             snapBeh.sourceAnchor || 'center',
             snapBeh.customSourceAnchor,
-            newRot
+            newRot,
+            snapBeh.sourceAnchorBounds || 'visual'
           );
           debugSnapMagnets.set(entity.id, {
             center: srcWorld,
@@ -6350,6 +6356,7 @@ export function stepMatterPhysics(params: {
           const originRes = computeRelativeParticleOrigin({
             entity,
             anchor: emitter.anchor || 'center',
+            boundsSource: emitter.anchorBoundsSource || 'visual',
             offsetX: emitter.offsetX ?? 0,
             offsetY: emitter.offsetY ?? 0,
             baseAngleDeg: emitter.angle ?? -90,

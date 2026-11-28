@@ -17,6 +17,7 @@ import {
   Redo2,
 } from 'lucide-react';
 import {
+  AnchorBoundsSource,
   CustomParticlePreset,
   CustomParticleUsageMode,
   ParticleAnchorPreset,
@@ -64,6 +65,7 @@ export interface ParticleEditorConfig extends ParticleEffectConfig {
   particleOriginTag?: string;
   particleCoords?: Position;
   particleAnchor?: ParticleAnchorPreset;
+  particleAnchorBoundsSource?: AnchorBoundsSource;
   particleOffsetX?: number;
   particleOffsetY?: number;
   particleMatchOriginRotation?: boolean;
@@ -456,6 +458,7 @@ export function ParticleEditorModal({
       offsetX: initialConfig.offsetX ?? 0,
       offsetY: initialConfig.offsetY ?? 0,
       anchor: initialConfig.anchor || 'center',
+      anchorBoundsSource: initialConfig.anchorBoundsSource || 'visual',
       followRotation: initialConfig.followRotation !== false,
       emissionShape: initialConfig.emissionShape || 'point',
       emissionRadius: initialConfig.emissionRadius ?? 28,
@@ -473,6 +476,7 @@ export function ParticleEditorModal({
       particleOriginTag: initialConfig.particleOriginTag,
       particleCoords: initialConfig.particleCoords,
       particleAnchor: initialConfig.particleAnchor || 'center',
+      particleAnchorBoundsSource: initialConfig.particleAnchorBoundsSource || 'visual',
       particleOffsetX: initialConfig.particleOffsetX ?? 0,
       particleOffsetY: initialConfig.particleOffsetY ?? 0,
       particleMatchOriginRotation: initialConfig.particleMatchOriginRotation !== false,
@@ -889,6 +893,7 @@ export function ParticleEditorModal({
     offsetX: config.offsetX,
     offsetY: config.offsetY,
     anchor: config.anchor,
+    anchorBoundsSource: config.anchorBoundsSource,
     followRotation: config.followRotation,
     emissionShape: config.emissionShape,
     emissionRadius: config.emissionRadius,
@@ -938,7 +943,7 @@ export function ParticleEditorModal({
   return createPortal(
     <div
       data-modal-open="true"
-      className="fixed inset-0 z-[10000] bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 select-none"
+      className="fixed inset-x-0 top-16 bottom-0 z-[10000] bg-slate-900/65 backdrop-blur-xs flex items-center justify-center px-3 sm:px-6 pb-4 select-none"
       style={{ isolation: 'isolate' }}
       onPointerDown={(e) => {
         backdropPointerDownRef.current = e.target === e.currentTarget;
@@ -951,9 +956,7 @@ export function ParticleEditorModal({
       }}
     >
       <div
-        className={`bg-white rounded-3xl max-w-5xl w-full shadow-2xl border border-slate-200 flex flex-col overflow-hidden animate-in zoom-in-95 duration-150 ${
-          drawerTarget ? 'h-[90vh]' : 'max-h-[92vh]'
-        }`}
+        className="bg-white rounded-3xl max-w-6xl w-full h-full shadow-2xl border border-slate-200 flex flex-col overflow-hidden animate-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header unifié (Studio ou Vue Dessin Particule) */}
@@ -2029,6 +2032,10 @@ export function ParticleEditorModal({
                       <option value="bottom">Bas</option>
                       <option value="left">Gauche</option>
                       <option value="right">Droite</option>
+                      <option value="top_left">Haut-Gauche</option>
+                      <option value="top_right">Haut-Droite</option>
+                      <option value="bottom_left">Bas-Gauche</option>
+                      <option value="bottom_right">Bas-Droite</option>
                       <option value="pivot">Pivot</option>
                     </select>
                   </div>
@@ -2042,6 +2049,36 @@ export function ParticleEditorModal({
                     />
                   </label>
                 </div>
+
+                {(config.anchor || 'center') !== 'center' && (config.anchor || 'center') !== 'pivot' && (
+                  <div className="p-2 bg-white rounded-xl border border-slate-200 flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-slate-700">Mesuré sur</span>
+                    <div className="inline-flex bg-slate-100 rounded-lg p-0.5 border border-slate-200">
+                      <button
+                        type="button"
+                        onClick={() => update({ anchorBoundsSource: 'visual' })}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-all cursor-pointer ${
+                          (config.anchorBoundsSource || 'visual') === 'visual'
+                            ? 'bg-white text-indigo-700 shadow-xs'
+                            : 'text-slate-500 hover:text-slate-700'
+                        }`}
+                      >
+                        🖼️ Boîte dessin
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => update({ anchorBoundsSource: 'collider' })}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-all cursor-pointer ${
+                          config.anchorBoundsSource === 'collider'
+                            ? 'bg-white text-emerald-700 shadow-xs'
+                            : 'text-slate-500 hover:text-slate-700'
+                        }`}
+                      >
+                        🛡️ Limites collider
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-2 gap-2">
                   <div className="p-2 bg-white rounded-xl border border-slate-200 flex items-center justify-between">

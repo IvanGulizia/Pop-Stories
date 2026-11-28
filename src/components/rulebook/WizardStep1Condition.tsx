@@ -30,12 +30,10 @@ export function WizardStep1Condition({
   const subjectHint = resolveWizardSubjectHint(activeWizard, {
     entities,
     customArchetypes,
-    fallbackLabel: 'à choisir',
   });
   const targetHint = resolveWizardTargetHint(activeWizard, {
     entities,
     customArchetypes,
-    fallbackLabel: 'à choisir',
   });
 
   if (activeWizard.actionSubStep === 'key_picker') {
@@ -529,16 +527,20 @@ export function WizardStep1Condition({
   }
 
   return (
-    <div className="space-y-5">
-      {/* CASE 1 : COLLISIONS & CONTACTS (Nécessite Sujet & Cible) */}
-      <div className="bg-indigo-50/50 p-4 rounded-3xl border border-indigo-200/80 space-y-3">
-        <div className="flex items-center gap-2 text-xs font-black uppercase text-indigo-800 tracking-wider flex-wrap">
-          <span>💥 Collisions &amp; Contacts entre Objets</span>
-          <span className="text-[10px] font-bold text-indigo-600 bg-indigo-100 px-2 py-0.5 rounded-full">
-            {formatRoleLabel('Sujet', subjectHint)} ↔ {formatRoleLabel('Cible', targetHint)}
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
+      {/* LIGNE 1 : COLLISIONS & CONTACTS (12 col) */}
+      <div className="lg:col-span-12 bg-indigo-50/50 p-3.5 rounded-3xl border border-indigo-200/80 space-y-2.5">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <span className="text-[11px] font-black uppercase text-indigo-800 tracking-wider">
+            💥 Collisions &amp; Contacts entre Objets
           </span>
+          {(subjectHint || targetHint) && (
+            <span className="text-[10px] font-bold text-indigo-600 bg-indigo-100 px-2 py-0.5 rounded-full">
+              {formatRoleLabel('Sujet', subjectHint)} ↔ {formatRoleLabel('Cible', targetHint)}
+            </span>
+          )}
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
           <button
             type="button"
             onClick={() => {
@@ -553,17 +555,17 @@ export function WizardStep1Condition({
                 actionSubStep: 'main',
               });
             }}
-            className="p-4 bg-white hover:bg-indigo-100/60 border-2 border-indigo-100 hover:border-indigo-500 rounded-2xl flex flex-col justify-between gap-2 text-left cursor-pointer transition-all shadow-xs group active:scale-95"
+            className="p-3 bg-white hover:bg-indigo-100/60 border-2 border-indigo-100 hover:border-indigo-500 rounded-2xl flex items-center gap-3 text-left cursor-pointer transition-all shadow-2xs group active:scale-[0.98]"
           >
-            <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center text-2xl shadow-2xs group-hover:scale-110 transition-transform">
+            <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center text-xl shrink-0 shadow-2xs group-hover:scale-110 transition-transform">
               💥
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="text-xs font-black text-slate-900 group-hover:text-indigo-800">
                 Collision Entrée
               </div>
-              <div className="text-[10px] text-slate-500 mt-0.5">
-                Premier contact quand le sujet touche la cible
+              <div className="text-[10px] text-slate-500 leading-tight mt-0.5">
+                Premier contact entre sujet et cible
               </div>
             </div>
           </button>
@@ -582,17 +584,17 @@ export function WizardStep1Condition({
                 actionSubStep: 'main',
               });
             }}
-            className="p-4 bg-white hover:bg-indigo-100/60 border-2 border-indigo-100 hover:border-indigo-500 rounded-2xl flex flex-col justify-between gap-2 text-left cursor-pointer transition-all shadow-xs group active:scale-95"
+            className="p-3 bg-white hover:bg-indigo-100/60 border-2 border-indigo-100 hover:border-indigo-500 rounded-2xl flex items-center gap-3 text-left cursor-pointer transition-all shadow-2xs group active:scale-[0.98]"
           >
-            <div className="w-10 h-10 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center text-2xl shadow-2xs group-hover:scale-110 transition-transform">
+            <div className="w-10 h-10 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center text-xl shrink-0 shadow-2xs group-hover:scale-110 transition-transform">
               💨
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="text-xs font-black text-slate-900 group-hover:text-indigo-800">
                 Collision Sortie
               </div>
-              <div className="text-[10px] text-slate-500 mt-0.5">
-                Séparation dès que le sujet quitte la cible
+              <div className="text-[10px] text-slate-500 leading-tight mt-0.5">
+                Séparation quand le contact cesse
               </div>
             </div>
           </button>
@@ -611,17 +613,17 @@ export function WizardStep1Condition({
                 actionSubStep: 'main',
               });
             }}
-            className="p-4 bg-white hover:bg-indigo-100/60 border-2 border-indigo-100 hover:border-indigo-500 rounded-2xl flex flex-col justify-between gap-2 text-left cursor-pointer transition-all shadow-xs group active:scale-95"
+            className="p-3 bg-white hover:bg-indigo-100/60 border-2 border-indigo-100 hover:border-indigo-500 rounded-2xl flex items-center gap-3 text-left cursor-pointer transition-all shadow-2xs group active:scale-[0.98]"
           >
-            <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center text-2xl shadow-2xs group-hover:scale-110 transition-transform">
+            <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center text-xl shrink-0 shadow-2xs group-hover:scale-110 transition-transform">
               ⏳
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="text-xs font-black text-slate-900 group-hover:text-indigo-800">
                 Contact Continu
               </div>
-              <div className="text-[10px] text-slate-500 mt-0.5">
-                Maintenu tant que les deux objets se touchent
+              <div className="text-[10px] text-slate-500 leading-tight mt-0.5">
+                Maintenu tant que les objets se touchent
               </div>
             </div>
           </button>
@@ -640,108 +642,157 @@ export function WizardStep1Condition({
                 actionSubStep: 'main',
               });
             }}
-            className="p-4 bg-white hover:bg-indigo-100/60 border-2 border-indigo-100 hover:border-indigo-500 rounded-2xl flex flex-col justify-between gap-2 text-left cursor-pointer transition-all shadow-xs group active:scale-95"
+            className="p-3 bg-white hover:bg-indigo-100/60 border-2 border-indigo-100 hover:border-indigo-500 rounded-2xl flex items-center gap-3 text-left cursor-pointer transition-all shadow-2xs group active:scale-[0.98]"
           >
-            <div className="w-10 h-10 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center text-2xl shadow-2xs group-hover:scale-110 transition-transform">
+            <div className="w-10 h-10 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center text-xl shrink-0 shadow-2xs group-hover:scale-110 transition-transform">
               🎯
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="text-xs font-black text-slate-900 group-hover:text-indigo-800">
                 {formatRoleLabel('Lâché sur Cible', targetHint)}
               </div>
-              <div className="text-[10px] text-slate-500 mt-0.5">
-                Relâchement du {formatRoleLabel('sujet', subjectHint)} pendant la collision
+              <div className="text-[10px] text-slate-500 leading-tight mt-0.5">
+                Relâcher pendant la collision
               </div>
             </div>
           </button>
         </div>
+      </div>
 
-        {/* Options directionnelles & anti-boucle Collision */}
-        <div className="space-y-2 pt-2 border-t border-indigo-200/70">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <label className="flex items-center gap-2 text-[11px] font-bold text-indigo-900">
-              <span>Marge anti-rebond sortie :</span>
-              <input
-                type="number"
-                step="any"
-                value={activeWizard.collisionExitMargin ?? 10}
-                onChange={(e) => {
-                  const v = parseFloat(e.target.value);
-                  if (Number.isFinite(v)) {
-                    setActiveWizard({ ...activeWizard, collisionExitMargin: v });
-                  }
-                }}
-                className="w-16 px-2 py-1 text-center text-xs font-bold bg-white border border-indigo-200 rounded-lg outline-none focus:border-indigo-500"
-              />
-              <span className="text-[10px] text-indigo-600 font-normal">px</span>
-            </label>
-            <button
-              type="button"
-              onClick={() =>
-                setActiveWizard({
-                  ...activeWizard,
-                  collisionTriggerOnce: !activeWizard.collisionTriggerOnce,
-                })
-              }
-              className={`px-3 py-1.5 rounded-xl text-[11px] font-black border transition-all cursor-pointer ${
-                activeWizard.collisionTriggerOnce
-                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
-                  : 'bg-white text-slate-700 border-indigo-200 hover:bg-indigo-100/60'
-              }`}
-            >
-              {activeWizard.collisionTriggerOnce ? '✓ 1 seule fois par paire' : '1× par paire (Optionnel)'}
-            </button>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={activeWizard.collisionSide || 'any'}
-              onChange={(e) =>
-                setActiveWizard({ ...activeWizard, collisionSide: e.target.value as any })
-              }
-              className="px-2.5 py-1 text-[11px] font-bold bg-white border border-indigo-200 rounded-lg text-slate-800 outline-none cursor-pointer"
-            >
-              <option value="any">Côté : Tous</option>
-              <option value="top">↑ Haut</option>
-              <option value="bottom">↓ Bas</option>
-              <option value="left">← Gauche</option>
-              <option value="right">→ Droite</option>
-              <option value="horizontal">↔ Horizontal</option>
-              <option value="vertical">↕ Vertical</option>
-            </select>
-            <select
-              value={activeWizard.collisionSideTarget || 'subject'}
-              onChange={(e) =>
-                setActiveWizard({ ...activeWizard, collisionSideTarget: e.target.value as any })
-              }
-              className="px-2.5 py-1 text-[11px] font-bold bg-white border border-indigo-200 rounded-lg text-slate-800 outline-none cursor-pointer"
-            >
-              <option value="subject">Mesuré sur : {formatRoleLabel('Sujet', subjectHint)}</option>
-              <option value="target">Mesuré sur : {formatRoleLabel('Cible', targetHint)}</option>
-            </select>
-            <label className="flex items-center gap-1.5 text-[11px] font-bold text-indigo-900 cursor-pointer ml-auto">
-              <input
-                type="checkbox"
-                checked={Boolean(activeWizard.collisionRequireDownward)}
-                onChange={(e) =>
-                  setActiveWizard({ ...activeWizard, collisionRequireDownward: e.target.checked })
-                }
-                className="rounded border-indigo-300 text-indigo-600"
-              />
-              <span>Chute requise (stomp)</span>
-            </label>
-          </div>
+      {/* LIGNE 2 : AIMANT / SNAP (7 col) + ARRIVÉE SUR CIBLE (5 col) */}
+      <div className="lg:col-span-7 bg-cyan-50/60 p-3.5 rounded-3xl border border-cyan-300/80 flex flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-black uppercase text-cyan-900 tracking-wider">
+            🧲 Aimant / Snap
+          </span>
+          {(subjectHint || targetHint) && (
+            <span className="text-[10px] font-bold text-cyan-800 bg-cyan-100 px-2 py-0.5 rounded-full">
+              {formatRoleLabel('Sujet', subjectHint)} → {formatRoleLabel('Cible', targetHint)}
+            </span>
+          )}
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 flex-1">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveWizard({
+                ...activeWizard,
+                triggerType: 'snap',
+                triggerPhase: 'enter',
+                targetMode: 'any',
+                targetType: undefined,
+                targetId: undefined,
+                targetTag: undefined,
+                targetStateId: undefined,
+                step: 2,
+                objectPhase: 'subject',
+                subjectSubStep: 'choose_object',
+                targetSubStep: 'choose_object',
+                actionSubStep: 'main',
+              });
+            }}
+            className="p-3 bg-white hover:bg-cyan-100/70 border-2 border-cyan-200 hover:border-cyan-500 rounded-2xl flex items-center gap-3 text-left cursor-pointer transition-all shadow-2xs group active:scale-[0.98]"
+          >
+            <div className="w-10 h-10 rounded-xl bg-cyan-100 text-cyan-700 flex items-center justify-center text-xl shrink-0 group-hover:scale-110 transition-transform">
+              🧲
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-black text-slate-900">Quand il s&apos;aimante (Snap)</div>
+              <div className="text-[10px] text-slate-500 leading-tight mt-0.5">
+                Verrouillage sur un socle aimanté
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveWizard({
+                ...activeWizard,
+                triggerType: 'snap',
+                triggerPhase: 'exit',
+                targetMode: 'any',
+                targetType: undefined,
+                targetId: undefined,
+                targetTag: undefined,
+                targetStateId: undefined,
+                step: 2,
+                objectPhase: 'subject',
+                subjectSubStep: 'choose_object',
+                targetSubStep: 'choose_object',
+                actionSubStep: 'main',
+              });
+            }}
+            className="p-3 bg-white hover:bg-cyan-100/70 border-2 border-cyan-200 hover:border-cyan-500 rounded-2xl flex items-center gap-3 text-left cursor-pointer transition-all shadow-2xs group active:scale-[0.98]"
+          >
+            <div className="w-10 h-10 rounded-xl bg-cyan-100 text-cyan-700 flex items-center justify-center text-xl shrink-0 group-hover:scale-110 transition-transform">
+              🔓
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-black text-slate-900">Quand il se détache (Unsnap)</div>
+              <div className="text-[10px] text-slate-500 leading-tight mt-0.5">
+                Retrait ou arrachement d&apos;un snap
+              </div>
+            </div>
+          </button>
         </div>
       </div>
 
-      {/* CASE 2 : CLICS & POINTEUR */}
-      <div className="bg-purple-50/50 p-4 rounded-3xl border border-purple-200/80 space-y-3">
-        <div className="flex items-center gap-2 text-xs font-black uppercase text-purple-800 tracking-wider">
-          <span>👆 Clics &amp; Pointeur Souris / Tactile</span>
-          <span className="text-[10px] font-bold text-purple-600 bg-purple-100 px-2 py-0.5 rounded-full">
-            1 Objet ({formatRoleLabel('Sujet', subjectHint)})
+      <div className="lg:col-span-5 bg-lime-50/60 p-3.5 rounded-3xl border border-lime-300/80 flex flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-black uppercase text-lime-900 tracking-wider">
+            🏁 {formatRoleLabel('Arrivée sur Cible', targetHint)}
+          </span>
+          <span className="text-[10px] font-bold text-lime-800 bg-lime-100 px-2 py-0.5 rounded-full">
+            Suivre / Aller vers
           </span>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <button
+          type="button"
+          onClick={() => {
+            setActiveWizard({
+              ...activeWizard,
+              triggerType: 'target_arrived',
+              triggerPhase: 'target_arrived',
+              targetMode: 'any',
+              targetType: undefined,
+              targetId: undefined,
+              targetTag: undefined,
+              targetStateId: undefined,
+              step: 2,
+              objectPhase: 'subject',
+              subjectSubStep: 'choose_object',
+              targetSubStep: 'choose_object',
+              actionSubStep: 'main',
+            });
+          }}
+          className="flex-1 p-3 bg-white hover:bg-lime-100/70 border-2 border-lime-200 hover:border-lime-500 rounded-2xl flex items-center gap-3 text-left cursor-pointer transition-all shadow-2xs group active:scale-[0.98]"
+        >
+          <div className="w-10 h-10 rounded-xl bg-lime-100 text-lime-700 flex items-center justify-center text-xl shrink-0 group-hover:scale-110 transition-transform">
+            🏁
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-black text-slate-900">Quand une entité arrive sur sa cible</div>
+            <div className="text-[10px] text-slate-500 leading-tight mt-0.5">
+              Cible, souris ou coordonnée atteinte
+            </div>
+          </div>
+        </button>
+      </div>
+
+      {/* LIGNE 3 : CLICS (5 col) + SURVOL (4 col) + GLISSER-DÉPOSER (3 col) */}
+      <div className="lg:col-span-5 bg-purple-50/50 p-3.5 rounded-3xl border border-purple-200/80 flex flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-black uppercase text-purple-800 tracking-wider">
+            👆 Clics &amp; Pointeur
+          </span>
+          {subjectHint && (
+            <span className="text-[10px] font-bold text-purple-600 bg-purple-100 px-2 py-0.5 rounded-full">
+              {subjectHint}
+            </span>
+          )}
+        </div>
+        <div className="grid grid-cols-3 gap-2 flex-1">
           <button
             type="button"
             onClick={() => {
@@ -755,18 +806,16 @@ export function WizardStep1Condition({
                 actionSubStep: 'main',
               });
             }}
-            className="p-4 bg-white hover:bg-purple-100/60 border-2 border-purple-100 hover:border-purple-500 rounded-2xl flex flex-col justify-between gap-2 text-left cursor-pointer transition-all shadow-xs group active:scale-95"
+            className="p-2.5 bg-white hover:bg-purple-100/60 border-2 border-purple-100 hover:border-purple-500 rounded-2xl flex flex-col justify-between gap-1.5 text-left cursor-pointer transition-all shadow-2xs group active:scale-[0.98]"
           >
-            <div className="w-10 h-10 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center text-2xl shadow-2xs group-hover:scale-110 transition-transform">
+            <div className="w-8 h-8 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center text-lg group-hover:scale-110 transition-transform">
               👆
             </div>
             <div>
-              <div className="text-xs font-black text-slate-900 group-hover:text-purple-800">
+              <div className="text-xs font-black text-slate-900 group-hover:text-purple-800 leading-tight">
                 Clic Complet
               </div>
-              <div className="text-[10px] text-slate-500 mt-0.5">
-                Action exécutée lors d'un clic complet sur l'objet
-              </div>
+              <div className="text-[9px] text-slate-500 mt-0.5">Clic complet</div>
             </div>
           </button>
 
@@ -783,18 +832,16 @@ export function WizardStep1Condition({
                 actionSubStep: 'main',
               });
             }}
-            className="p-4 bg-white hover:bg-purple-100/60 border-2 border-purple-100 hover:border-purple-500 rounded-2xl flex flex-col justify-between gap-2 text-left cursor-pointer transition-all shadow-xs group active:scale-95"
+            className="p-2.5 bg-white hover:bg-purple-100/60 border-2 border-purple-100 hover:border-purple-500 rounded-2xl flex flex-col justify-between gap-1.5 text-left cursor-pointer transition-all shadow-2xs group active:scale-[0.98]"
           >
-            <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center text-2xl shadow-2xs group-hover:scale-110 transition-transform">
+            <div className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center text-lg group-hover:scale-110 transition-transform">
               👇
             </div>
             <div>
-              <div className="text-xs font-black text-slate-900 group-hover:text-purple-800">
-                Appui Clic (Mouse Down)
+              <div className="text-xs font-black text-slate-900 group-hover:text-purple-800 leading-tight">
+                Appui (Down)
               </div>
-              <div className="text-[10px] text-slate-500 mt-0.5">
-                Dès la pression du bouton du pointeur
-              </div>
+              <div className="text-[9px] text-slate-500 mt-0.5">Pression bouton</div>
             </div>
           </button>
 
@@ -811,248 +858,237 @@ export function WizardStep1Condition({
                 actionSubStep: 'main',
               });
             }}
-            className="p-4 bg-white hover:bg-purple-100/60 border-2 border-purple-100 hover:border-purple-500 rounded-2xl flex flex-col justify-between gap-2 text-left cursor-pointer transition-all shadow-xs group active:scale-95"
+            className="p-2.5 bg-white hover:bg-purple-100/60 border-2 border-purple-100 hover:border-purple-500 rounded-2xl flex flex-col justify-between gap-1.5 text-left cursor-pointer transition-all shadow-2xs group active:scale-[0.98]"
           >
-            <div className="w-10 h-10 rounded-xl bg-violet-100 text-violet-700 flex items-center justify-center text-2xl shadow-2xs group-hover:scale-110 transition-transform">
+            <div className="w-8 h-8 rounded-lg bg-violet-100 text-violet-700 flex items-center justify-center text-lg group-hover:scale-110 transition-transform">
               🖐️
             </div>
             <div>
-              <div className="text-xs font-black text-slate-900 group-hover:text-purple-800">
-                Relâchement Clic (Mouse Up)
+              <div className="text-xs font-black text-slate-900 group-hover:text-purple-800 leading-tight">
+                Relâché (Up)
               </div>
-              <div className="text-[10px] text-slate-500 mt-0.5">
-                Au relâchement du bouton du pointeur
-              </div>
+              <div className="text-[9px] text-slate-500 mt-0.5">Relâchement</div>
             </div>
           </button>
         </div>
       </div>
 
-      {/* CASE 3 & 4 : SURVOL & GLISSER-DÉPOSER */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="bg-amber-50/50 p-4 rounded-3xl border border-amber-200/80 space-y-3">
-          <div className="text-xs font-black uppercase text-amber-800 tracking-wider">
-            👀 Survol Souris (Hover)
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveWizard({
-                  ...activeWizard,
-                  triggerType: 'hover',
-                  triggerPhase: 'hover_enter',
-                  step: 2,
-                  objectPhase: 'subject',
-                  subjectSubStep: 'choose_object',
-                  actionSubStep: 'main',
-                });
-              }}
-              className="p-3.5 bg-white hover:bg-amber-100/60 border-2 border-amber-100 hover:border-amber-500 rounded-2xl flex flex-col justify-between gap-1.5 text-left cursor-pointer transition-all shadow-xs group active:scale-95"
-            >
-              <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center text-xl shadow-2xs group-hover:scale-110 transition-transform">
-                👀
-              </div>
-              <div>
-                <div className="text-xs font-black text-slate-900 group-hover:text-amber-800">
-                  Survol Entrée
-                </div>
-                <div className="text-[10px] text-slate-500 mt-0.5">
-                  Mouse Hover Enter
-                </div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setActiveWizard({
-                  ...activeWizard,
-                  triggerType: 'hover',
-                  triggerPhase: 'hover_exit',
-                  step: 2,
-                  objectPhase: 'subject',
-                  subjectSubStep: 'choose_object',
-                  actionSubStep: 'main',
-                });
-              }}
-              className="p-3.5 bg-white hover:bg-amber-100/60 border-2 border-amber-100 hover:border-amber-500 rounded-2xl flex flex-col justify-between gap-1.5 text-left cursor-pointer transition-all shadow-xs group active:scale-95"
-            >
-              <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center text-xl shadow-2xs group-hover:scale-110 transition-transform">
-                🏃
-              </div>
-              <div>
-                <div className="text-xs font-black text-slate-900 group-hover:text-amber-800">
-                  Survol Sortie
-                </div>
-                <div className="text-[10px] text-slate-500 mt-0.5">
-                  Mouse Hover Exit
-                </div>
-              </div>
-            </button>
-          </div>
-        </div>
-
-        <div className="bg-emerald-50/50 p-4 rounded-3xl border border-emerald-200/80 space-y-3">
-          <div className="text-xs font-black uppercase text-emerald-800 tracking-wider">
-            🫳 Glisser-Déposer libre
-          </div>
+      <div className="lg:col-span-4 bg-amber-50/50 p-3.5 rounded-3xl border border-amber-200/80 flex flex-col gap-2.5">
+        <span className="text-[11px] font-black uppercase text-amber-800 tracking-wider">
+          👀 Survol Souris (Hover)
+        </span>
+        <div className="grid grid-cols-2 gap-2 flex-1">
           <button
             type="button"
             onClick={() => {
               setActiveWizard({
                 ...activeWizard,
-                triggerType: 'drag',
-                triggerPhase: 'drag_release',
+                triggerType: 'hover',
+                triggerPhase: 'hover_enter',
                 step: 2,
                 objectPhase: 'subject',
                 subjectSubStep: 'choose_object',
                 actionSubStep: 'main',
               });
             }}
-            className="w-full p-3.5 bg-white hover:bg-emerald-100/60 border-2 border-emerald-100 hover:border-emerald-500 rounded-2xl flex items-center gap-3 text-left cursor-pointer transition-all shadow-xs group active:scale-95"
+            className="p-2.5 bg-white hover:bg-amber-100/60 border-2 border-amber-100 hover:border-amber-500 rounded-2xl flex flex-col justify-between gap-1.5 text-left cursor-pointer transition-all shadow-2xs group active:scale-[0.98]"
           >
-            <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-2xl shrink-0 shadow-2xs group-hover:scale-110 transition-transform">
-              🫳
+            <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center text-lg group-hover:scale-110 transition-transform">
+              👀
             </div>
             <div>
-              <div className="text-xs font-black text-slate-900 group-hover:text-emerald-800">
-                Relâcher dans le vide (Drop)
+              <div className="text-xs font-black text-slate-900 group-hover:text-amber-800">
+                Survol Entrée
               </div>
-              <div className="text-[10px] text-slate-500 mt-0.5">
-                Quand l'objet est déposé n'importe où sur le canvas
-              </div>
+              <div className="text-[9px] text-slate-500 mt-0.5">Hover Enter</div>
             </div>
           </button>
-        </div>
-      </div>
 
-      {/* CASE 5 & 6 : MINUTEURS & CLAVIER (Conditions Globales -> sautent directement à Étape 3 Action) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="bg-cyan-50/50 p-4 rounded-3xl border border-cyan-200/80 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-xs font-black uppercase text-cyan-800 tracking-wider">
-              ⏱️ Minuteurs &amp; Chronomètres
-            </div>
-            <span className="text-[10px] font-bold text-cyan-700 bg-cyan-100 px-2 py-0.5 rounded-full">
-              Global ⚡
-            </span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveWizard({
-                  ...activeWizard,
-                  triggerType: 'timer',
-                  timerInterval: 3,
-                  timerType: 'once',
-                  step: 3,
-                  actionSubStep: 'main',
-                });
-              }}
-              className="p-3 bg-white hover:bg-cyan-100/60 border-2 border-cyan-100 hover:border-cyan-500 rounded-2xl text-left cursor-pointer transition-all shadow-xs group"
-            >
-              <div className="text-lg mb-1">⏱️</div>
-              <div className="text-xs font-black text-slate-900 group-hover:text-cyan-800">
-                Après 3s
-              </div>
-              <div className="text-[10px] text-slate-500">
-                Timer unique
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setActiveWizard({
-                  ...activeWizard,
-                  triggerType: 'timer',
-                  timerInterval: 2,
-                  timerType: 'repeat',
-                  step: 3,
-                  actionSubStep: 'main',
-                });
-              }}
-              className="p-3 bg-white hover:bg-cyan-100/60 border-2 border-cyan-100 hover:border-cyan-500 rounded-2xl text-left cursor-pointer transition-all shadow-xs group"
-            >
-              <div className="text-lg mb-1">🔄</div>
-              <div className="text-xs font-black text-slate-900 group-hover:text-cyan-800">
-                Toutes les 2s
-              </div>
-              <div className="text-[10px] text-slate-500">
-                Récurrent
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setActiveWizard({
-                  ...activeWizard,
-                  triggerType: 'timer',
-                  timerInterval: activeWizard.timerInterval ?? 2,
-                  timerType: activeWizard.timerType ?? 'repeat',
-                  actionSubStep: 'config_event_params',
-                });
-              }}
-              className="p-3 bg-white hover:bg-cyan-100/60 border-2 border-cyan-100 hover:border-cyan-500 rounded-2xl text-left cursor-pointer transition-all shadow-xs group"
-            >
-              <div className="text-lg mb-1">⚙️</div>
-              <div className="text-xs font-black text-slate-900 group-hover:text-cyan-800">
-                Personnaliser
-              </div>
-              <div className="text-[10px] text-slate-500">
-                Durée exacte →
-              </div>
-            </button>
-          </div>
-        </div>
-
-        <div className="bg-slate-100/80 p-4 rounded-3xl border border-slate-300 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-xs font-black uppercase text-slate-800 tracking-wider">
-              ⌨️ Touches du Clavier
-            </div>
-            <span className="text-[10px] font-bold text-slate-700 bg-slate-200 px-2 py-0.5 rounded-full">
-              Global ⚡
-            </span>
-          </div>
           <button
             type="button"
             onClick={() => {
               setActiveWizard({
                 ...activeWizard,
-                triggerType: 'keyboard',
-                triggerPhase:
-                  activeWizard.triggerPhase === 'up' || activeWizard.triggerPhase === 'key_up'
-                    ? 'up'
-                    : 'down',
-                actionSubStep: 'key_picker',
+                triggerType: 'hover',
+                triggerPhase: 'hover_exit',
+                step: 2,
+                objectPhase: 'subject',
+                subjectSubStep: 'choose_object',
+                actionSubStep: 'main',
               });
             }}
-            className="w-full p-4 bg-white hover:bg-slate-200/80 border-2 border-slate-300 hover:border-indigo-500 rounded-2xl flex items-center gap-3 text-left cursor-pointer transition-all shadow-xs group active:scale-95"
+            className="p-2.5 bg-white hover:bg-amber-100/60 border-2 border-amber-100 hover:border-amber-500 rounded-2xl flex flex-col justify-between gap-1.5 text-left cursor-pointer transition-all shadow-2xs group active:scale-[0.98]"
           >
-            <div className="w-12 h-12 rounded-xl bg-slate-200 text-slate-800 flex items-center justify-center text-2xl shrink-0 shadow-2xs group-hover:scale-110 transition-transform">
-              ⌨️
+            <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center text-lg group-hover:scale-110 transition-transform">
+              🏃
             </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-xs font-black text-slate-900 group-hover:text-indigo-800">
-                Touche de Clavier
+            <div>
+              <div className="text-xs font-black text-slate-900 group-hover:text-amber-800">
+                Survol Sortie
               </div>
-              <div className="text-[10px] text-slate-500 mt-0.5">
-                Choisir la touche (Espace, Flèches, Z/Q/S/D, Entrée, etc.) →
-              </div>
+              <div className="text-[9px] text-slate-500 mt-0.5">Hover Exit</div>
             </div>
-            <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 shrink-0" />
           </button>
         </div>
       </div>
 
-      {/* CASE 7, 8, 9, 10 : ÉTATS, PROXIMITÉ, BORDS & SCORE */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-violet-50/50 p-3.5 rounded-2xl border border-violet-200 space-y-2">
-          <div className="text-xs font-black uppercase text-violet-800">🔄 Changement d'État</div>
+      <div className="lg:col-span-3 bg-emerald-50/50 p-3.5 rounded-3xl border border-emerald-200/80 flex flex-col gap-2.5">
+        <span className="text-[11px] font-black uppercase text-emerald-800 tracking-wider">
+          🫳 Glisser-Déposer
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            setActiveWizard({
+              ...activeWizard,
+              triggerType: 'drag',
+              triggerPhase: 'drag_release',
+              step: 2,
+              objectPhase: 'subject',
+              subjectSubStep: 'choose_object',
+              actionSubStep: 'main',
+            });
+          }}
+          className="flex-1 p-3 bg-white hover:bg-emerald-100/60 border-2 border-emerald-100 hover:border-emerald-500 rounded-2xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs group active:scale-[0.98]"
+        >
+          <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-xl shrink-0 group-hover:scale-110 transition-transform">
+            🫳
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-black text-slate-900 group-hover:text-emerald-800 leading-tight">
+              Relâcher libre
+            </div>
+            <div className="text-[9px] text-slate-500 mt-0.5">Drop sur le canvas</div>
+          </div>
+        </button>
+      </div>
+
+      {/* LIGNE 4 : MINUTEURS (7 col) + CLAVIER (5 col) */}
+      <div className="lg:col-span-7 bg-cyan-50/50 p-3.5 rounded-3xl border border-cyan-200/80 flex flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-black uppercase text-cyan-800 tracking-wider">
+            ⏱️ Minuteurs &amp; Chronomètres
+          </span>
+          <span className="text-[10px] font-bold text-cyan-700 bg-cyan-100 px-2 py-0.5 rounded-full">
+            Global ⚡
+          </span>
+        </div>
+        <div className="grid grid-cols-3 gap-2 flex-1">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveWizard({
+                ...activeWizard,
+                triggerType: 'timer',
+                timerInterval: 3,
+                timerType: 'once',
+                step: 3,
+                actionSubStep: 'main',
+              });
+            }}
+            className="p-2.5 bg-white hover:bg-cyan-100/60 border-2 border-cyan-100 hover:border-cyan-500 rounded-2xl flex flex-col justify-between text-left cursor-pointer transition-all shadow-2xs group"
+          >
+            <div className="text-lg">⏱️</div>
+            <div>
+              <div className="text-xs font-black text-slate-900 group-hover:text-cyan-800">
+                Après 3s
+              </div>
+              <div className="text-[10px] text-slate-500">Timer unique</div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveWizard({
+                ...activeWizard,
+                triggerType: 'timer',
+                timerInterval: 2,
+                timerType: 'repeat',
+                step: 3,
+                actionSubStep: 'main',
+              });
+            }}
+            className="p-2.5 bg-white hover:bg-cyan-100/60 border-2 border-cyan-100 hover:border-cyan-500 rounded-2xl flex flex-col justify-between text-left cursor-pointer transition-all shadow-2xs group"
+          >
+            <div className="text-lg">🔄</div>
+            <div>
+              <div className="text-xs font-black text-slate-900 group-hover:text-cyan-800">
+                Toutes les 2s
+              </div>
+              <div className="text-[10px] text-slate-500">Récurrent</div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveWizard({
+                ...activeWizard,
+                triggerType: 'timer',
+                timerInterval: activeWizard.timerInterval ?? 2,
+                timerType: activeWizard.timerType ?? 'repeat',
+                actionSubStep: 'config_event_params',
+              });
+            }}
+            className="p-2.5 bg-white hover:bg-cyan-100/60 border-2 border-cyan-100 hover:border-cyan-500 rounded-2xl flex flex-col justify-between text-left cursor-pointer transition-all shadow-2xs group"
+          >
+            <div className="text-lg">⚙️</div>
+            <div>
+              <div className="text-xs font-black text-slate-900 group-hover:text-cyan-800">
+                Personnaliser
+              </div>
+              <div className="text-[10px] text-slate-500">Durée exacte →</div>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <div className="lg:col-span-5 bg-slate-100/80 p-3.5 rounded-3xl border border-slate-300 flex flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-black uppercase text-slate-800 tracking-wider">
+            ⌨️ Touches du Clavier
+          </span>
+          <span className="text-[10px] font-bold text-slate-700 bg-slate-200 px-2 py-0.5 rounded-full">
+            Global ⚡
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setActiveWizard({
+              ...activeWizard,
+              triggerType: 'keyboard',
+              triggerPhase:
+                activeWizard.triggerPhase === 'up' || activeWizard.triggerPhase === 'key_up'
+                  ? 'up'
+                  : 'down',
+              actionSubStep: 'key_picker',
+            });
+          }}
+          className="flex-1 p-3 bg-white hover:bg-slate-200/80 border-2 border-slate-300 hover:border-indigo-500 rounded-2xl flex items-center gap-3 text-left cursor-pointer transition-all shadow-2xs group active:scale-[0.98]"
+        >
+          <div className="w-10 h-10 rounded-xl bg-slate-200 text-slate-800 flex items-center justify-center text-xl shrink-0 group-hover:scale-110 transition-transform">
+            ⌨️
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-black text-slate-900 group-hover:text-indigo-800">
+              Touche de Clavier
+            </div>
+            <div className="text-[10px] text-slate-500 mt-0.5">
+              Espace, Flèches, Z/Q/S/D, Entrée… →
+            </div>
+          </div>
+          <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 shrink-0" />
+        </button>
+      </div>
+
+      {/* LIGNE 5 : ÉTATS, PROXIMITÉ, BORDS, SCORE, JOINT & CAMÉRA (3×2 symétrique) */}
+      <div className="lg:col-span-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="bg-violet-50/50 p-3.5 rounded-2xl border border-violet-200 flex flex-col gap-2">
+          <div className="text-[11px] font-black uppercase text-violet-800 tracking-wider">
+            🔄 Changement d&apos;État
+          </div>
           <button
             type="button"
             onClick={() => {
@@ -1065,18 +1101,20 @@ export function WizardStep1Condition({
                 actionSubStep: 'main',
               });
             }}
-            className="w-full p-2.5 bg-white hover:bg-violet-100 border border-violet-200 rounded-xl flex items-center gap-2 text-left cursor-pointer transition-all shadow-2xs group"
+            className="flex-1 p-2.5 bg-white hover:bg-violet-100 border border-violet-200 rounded-xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs group"
           >
-            <span className="text-xl">✨</span>
-            <div>
+            <span className="text-xl shrink-0">✨</span>
+            <div className="min-w-0">
               <div className="text-xs font-black text-slate-900">Nouveau statut</div>
-              <div className="text-[9px] text-slate-500">L'objet passe à l'état X</div>
+              <div className="text-[10px] text-slate-500">L&apos;objet passe à l&apos;état X</div>
             </div>
           </button>
         </div>
 
-        <div className="bg-sky-50/50 p-3.5 rounded-2xl border border-sky-200 space-y-2">
-          <div className="text-xs font-black uppercase text-sky-800">📏 Proximité</div>
+        <div className="bg-sky-50/50 p-3.5 rounded-2xl border border-sky-200 flex flex-col gap-2">
+          <div className="text-[11px] font-black uppercase text-sky-800 tracking-wider">
+            📏 Proximité
+          </div>
           <button
             type="button"
             onClick={() => {
@@ -1087,18 +1125,20 @@ export function WizardStep1Condition({
                 actionSubStep: 'config_event_params',
               });
             }}
-            className="w-full p-2.5 bg-white hover:bg-sky-100 border border-sky-200 rounded-xl flex items-center gap-2 text-left cursor-pointer transition-all shadow-2xs group"
+            className="flex-1 p-2.5 bg-white hover:bg-sky-100 border border-sky-200 rounded-xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs group"
           >
-            <span className="text-xl">📏</span>
-            <div>
+            <span className="text-xl shrink-0">📏</span>
+            <div className="min-w-0">
               <div className="text-xs font-black text-slate-900">{formatRoleLabel('Approche Cible', targetHint)}</div>
-              <div className="text-[9px] text-slate-500">Définir le rayon en px →</div>
+              <div className="text-[10px] text-slate-500">Définir le rayon en px →</div>
             </div>
           </button>
         </div>
 
-        <div className="bg-rose-50/50 p-3.5 rounded-2xl border border-rose-200 space-y-2">
-          <div className="text-xs font-black uppercase text-rose-800">🖼️ Bords (Monde / Cadre)</div>
+        <div className="bg-rose-50/50 p-3.5 rounded-2xl border border-rose-200 flex flex-col gap-2">
+          <div className="text-[11px] font-black uppercase text-rose-800 tracking-wider">
+            🖼️ Bords (Monde / Cadre)
+          </div>
           <button
             type="button"
             onClick={() => {
@@ -1110,18 +1150,20 @@ export function WizardStep1Condition({
                 actionSubStep: 'config_event_params',
               });
             }}
-            className="w-full p-2.5 bg-white hover:bg-rose-100 border border-rose-200 rounded-xl flex items-center gap-2 text-left cursor-pointer transition-all shadow-2xs group"
+            className="flex-1 p-2.5 bg-white hover:bg-rose-100 border border-rose-200 rounded-xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs group"
           >
-            <span className="text-xl">🖼️</span>
-            <div>
+            <span className="text-xl shrink-0">🖼️</span>
+            <div className="min-w-0">
               <div className="text-xs font-black text-slate-900">Touche le Bord</div>
-              <div className="text-[9px] text-slate-500">Monde ou Cadre visible →</div>
+              <div className="text-[10px] text-slate-500">Monde ou Cadre visible →</div>
             </div>
           </button>
         </div>
 
-        <div className="bg-amber-50/50 p-3.5 rounded-2xl border border-amber-200 space-y-2">
-          <div className="text-xs font-black uppercase text-amber-800">📊 Score &amp; Variables</div>
+        <div className="bg-amber-50/50 p-3.5 rounded-2xl border border-amber-200 flex flex-col gap-2">
+          <div className="text-[11px] font-black uppercase text-amber-800 tracking-wider">
+            📊 Score &amp; Variables
+          </div>
           <button
             type="button"
             onClick={() => {
@@ -1135,18 +1177,20 @@ export function WizardStep1Condition({
                 actionSubStep: 'config_event_params',
               });
             }}
-            className="w-full p-2.5 bg-white hover:bg-amber-100 border border-amber-200 rounded-xl flex items-center gap-2 text-left cursor-pointer transition-all shadow-2xs group"
+            className="flex-1 p-2.5 bg-white hover:bg-amber-100 border border-amber-200 rounded-xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs group"
           >
-            <span className="text-xl">📊</span>
-            <div>
+            <span className="text-xl shrink-0">📊</span>
+            <div className="min-w-0">
               <div className="text-xs font-black text-slate-900">Variable &amp; Score</div>
-              <div className="text-[9px] text-slate-500">Seuil ou changement (Global) →</div>
+              <div className="text-[10px] text-slate-500">Seuil ou changement (Global) →</div>
             </div>
           </button>
         </div>
 
-        <div className="bg-red-50/50 p-3.5 rounded-2xl border border-red-200 space-y-2 sm:col-span-2">
-          <div className="text-xs font-black uppercase text-red-800">⛓️‍💥 Rupture de Joint (Break Joint)</div>
+        <div className="bg-red-50/50 p-3.5 rounded-2xl border border-red-200 flex flex-col gap-2">
+          <div className="text-[11px] font-black uppercase text-red-800 tracking-wider">
+            ⛓️‍💥 Rupture de Joint
+          </div>
           <button
             type="button"
             onClick={() => {
@@ -1160,20 +1204,20 @@ export function WizardStep1Condition({
                 actionSubStep: 'main',
               });
             }}
-            className="w-full p-2.5 bg-white hover:bg-red-100/70 border border-red-200 rounded-xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs group"
+            className="flex-1 p-2.5 bg-white hover:bg-red-100/70 border border-red-200 rounded-xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs group"
           >
-            <span className="text-xl">⛓️‍💥</span>
-            <div>
-              <div className="text-xs font-black text-slate-900">Quand le joint casse (traction ou secousse)</div>
-              <div className="text-[10px] text-slate-500">
-                Ex: feuille arrachée d&apos;une branche — choisissez l&apos;enfant concerné
-              </div>
+            <span className="text-xl shrink-0">⛓️‍💥</span>
+            <div className="min-w-0">
+              <div className="text-xs font-black text-slate-900">Quand le joint casse</div>
+              <div className="text-[10px] text-slate-500">Traction excessive ou secousses</div>
             </div>
           </button>
         </div>
 
-        <div className="bg-teal-50/50 p-3.5 rounded-2xl border border-teal-200 space-y-2 sm:col-span-2">
-          <div className="text-xs font-black uppercase text-teal-800">🎥 Caméra</div>
+        <div className="bg-teal-50/50 p-3.5 rounded-2xl border border-teal-200 flex flex-col gap-2">
+          <div className="text-[11px] font-black uppercase text-teal-800 tracking-wider">
+            🎥 Caméra
+          </div>
           <button
             type="button"
             onClick={() => {
@@ -1187,124 +1231,16 @@ export function WizardStep1Condition({
                 actionSubStep: 'main',
               });
             }}
-            className="w-full p-2.5 bg-white hover:bg-teal-100/70 border border-teal-200 rounded-xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs group"
+            className="flex-1 p-2.5 bg-white hover:bg-teal-100/70 border border-teal-200 rounded-xl flex items-center gap-2.5 text-left cursor-pointer transition-all shadow-2xs group"
           >
-            <span className="text-xl">🎥</span>
-            <div>
-              <div className="text-xs font-black text-slate-900">La caméra commence à suivre une entité</div>
+            <span className="text-xl shrink-0">🎥</span>
+            <div className="min-w-0">
+              <div className="text-xs font-black text-slate-900">Caméra suit une entité</div>
               <div className="text-[10px] text-slate-500">
-                Choisissez l&apos;entité ({formatRoleLabel('Sujet', subjectHint)}) à l&apos;étape 2
+                Déclenché quand la cible suivie change
               </div>
             </div>
           </button>
-        </div>
-
-        <div className="bg-lime-50/60 p-3.5 rounded-2xl border border-lime-300/80 space-y-2 sm:col-span-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-xs font-black uppercase text-lime-900">🏁 {formatRoleLabel('Arrivée sur Cible', targetHint)} (Suivre / Aller vers)</div>
-            <span className="text-[10px] font-bold text-lime-800 bg-lime-100 px-2 py-0.5 rounded-full">
-              {formatRoleLabel('Sujet', subjectHint)} → {formatRoleLabel('Cible', targetHint)} (Optionnelle)
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveWizard({
-                ...activeWizard,
-                triggerType: 'target_arrived',
-                triggerPhase: 'target_arrived',
-                targetMode: 'any',
-                targetType: undefined,
-                targetId: undefined,
-                targetTag: undefined,
-                targetStateId: undefined,
-                step: 2,
-                objectPhase: 'subject',
-                subjectSubStep: 'choose_object',
-                targetSubStep: 'choose_object',
-                actionSubStep: 'main',
-              });
-            }}
-            className="w-full p-3 bg-white hover:bg-lime-100/70 border border-lime-300 rounded-xl flex items-center gap-3 text-left cursor-pointer transition-all shadow-2xs group"
-          >
-            <span className="text-2xl">🏁</span>
-            <div>
-              <div className="text-xs font-black text-slate-900">Quand une entité arrive sur sa cible</div>
-              <div className="text-[10px] text-slate-500">
-                Ex: un chien atteint la balle lancée ou revient au joueur (composants Suivre / Aller vers)
-              </div>
-            </div>
-          </button>
-        </div>
-
-        <div className="bg-cyan-50/60 p-3.5 rounded-2xl border border-cyan-300/80 space-y-2 sm:col-span-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-xs font-black uppercase text-cyan-900">🧲 Aimant / Snap</div>
-            <span className="text-[10px] font-bold text-cyan-800 bg-cyan-100 px-2 py-0.5 rounded-full">
-              {formatRoleLabel('Sujet', subjectHint)} → {formatRoleLabel('Cible', targetHint)} (Optionnelle)
-            </span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveWizard({
-                  ...activeWizard,
-                  triggerType: 'snap',
-                  triggerPhase: 'enter',
-                  targetMode: 'any',
-                  targetType: undefined,
-                  targetId: undefined,
-                  targetTag: undefined,
-                  targetStateId: undefined,
-                  step: 2,
-                  objectPhase: 'subject',
-                  subjectSubStep: 'choose_object',
-                  targetSubStep: 'choose_object',
-                  actionSubStep: 'main',
-                });
-              }}
-              className="p-3 bg-white hover:bg-cyan-100/70 border border-cyan-300 rounded-xl flex items-center gap-3 text-left cursor-pointer transition-all shadow-2xs group"
-            >
-              <span className="text-2xl">🧲</span>
-              <div>
-                <div className="text-xs font-black text-slate-900">Quand il s&apos;aimante (Snap)</div>
-                <div className="text-[10px] text-slate-500">
-                  Ex: une pièce se verrouille dans son socle aimanté
-                </div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setActiveWizard({
-                  ...activeWizard,
-                  triggerType: 'snap',
-                  triggerPhase: 'exit',
-                  targetMode: 'any',
-                  targetType: undefined,
-                  targetId: undefined,
-                  targetTag: undefined,
-                  targetStateId: undefined,
-                  step: 2,
-                  objectPhase: 'subject',
-                  subjectSubStep: 'choose_object',
-                  targetSubStep: 'choose_object',
-                  actionSubStep: 'main',
-                });
-              }}
-              className="p-3 bg-white hover:bg-cyan-100/70 border border-cyan-300 rounded-xl flex items-center gap-3 text-left cursor-pointer transition-all shadow-2xs group"
-            >
-              <span className="text-2xl">🔓</span>
-              <div>
-                <div className="text-xs font-black text-slate-900">Quand il se détache (Unsnap)</div>
-                <div className="text-[10px] text-slate-500">
-                  Ex: un objet aimanté est retiré ou arraché
-                </div>
-              </div>
-            </button>
-          </div>
         </div>
       </div>
     </div>

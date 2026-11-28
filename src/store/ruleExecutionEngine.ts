@@ -44,6 +44,7 @@ import {
 } from './parentingHelpers';
 import { isSnapParentAttachBehavior } from '../utils/physics/snapSolver';
 import { computeRandomSpawnPosition } from '../utils/spawnHelpers';
+import { getEntityReferenceAnchorWorldPoint } from '../utils/anchorBounds';
 import {
   canRuleFireWithGate,
   clearTriggerGateState,
@@ -493,6 +494,7 @@ export function executeAction(act: RuleAction, helpers: RuleActionExecutionHelpe
         const rel = computeRelativeParticleOrigin({
           entity: origin,
           anchor: act.particleAnchor || 'center',
+          boundsSource: act.particleAnchorBoundsSource || 'visual',
           offsetX: act.particleOffsetX ?? 0,
           offsetY: act.particleOffsetY ?? 0,
           baseAngleDeg: act.particleAngle ?? -90,
@@ -571,6 +573,7 @@ export function executeAction(act: RuleAction, helpers: RuleActionExecutionHelpe
           originMode,
           originEntityId: originEntity?.id,
           anchor: act.particleAnchor || 'center',
+          boundsSource: act.particleAnchorBoundsSource || 'visual',
           offsetX: act.particleOffsetX ?? 0,
           offsetY: act.particleOffsetY ?? 0,
           followRotation: act.particleMatchOriginRotation !== false,
@@ -698,8 +701,13 @@ export function executeAction(act: RuleAction, helpers: RuleActionExecutionHelpe
         spawnY = Math.round(basePt.y - spawnSize.height / 2);
       }
     } else if (emitter) {
-      const emitterCenterX = emitter.position.x + emitter.size.width / 2;
-      const emitterCenterY = emitter.position.y + emitter.size.height / 2;
+      const refAnchorPt = getEntityReferenceAnchorWorldPoint({
+        entity: emitter,
+        anchor: act.spawnReferenceAnchor || 'center',
+        boundsSource: act.spawnReferenceAnchorBounds || 'visual',
+      });
+      const emitterCenterX = refAnchorPt.x;
+      const emitterCenterY = refAnchorPt.y;
 
       if (locMode === 'offset_subject' || locMode === 'offset_target' || locMode === 'offset_entity') {
         const dx = act.spawnOffset?.x ?? 50;
@@ -717,7 +725,7 @@ export function executeAction(act: RuleAction, helpers: RuleActionExecutionHelpe
         spawnX = Math.round(emitterCenterX + adjustedDx - spawnSize.width / 2);
         spawnY = Math.round(emitterCenterY + adjustedDy - spawnSize.height / 2);
       } else {
-        // Direct center alignment on emitter ('at_subject' | 'at_target' | 'at_entity')
+        // Direct alignment on reference anchor ('at_subject' | 'at_target' | 'at_entity')
         spawnX = Math.round(emitterCenterX - spawnSize.width / 2);
         spawnY = Math.round(emitterCenterY - spawnSize.height / 2);
       }
@@ -1139,6 +1147,8 @@ export function executeAction(act: RuleAction, helpers: RuleActionExecutionHelpe
         snapAlignment: act.snapAlignment,
         sourceAnchor: act.snapSourceAnchor,
         targetAnchor: act.snapTargetAnchor,
+        sourceAnchorBounds: act.snapSourceAnchorBounds,
+        targetAnchorBounds: act.snapTargetAnchorBounds,
         customSourceAnchor: act.snapCustomSourceAnchor,
         customTargetAnchor: act.snapCustomTargetAnchor,
         offsetX: act.snapOffsetX,

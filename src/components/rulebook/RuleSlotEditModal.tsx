@@ -119,13 +119,13 @@ export const RuleSlotEditModal: React.FC<RuleSlotEditModalProps> = ({
   return (
     <div
       data-modal-open={isPickingSpawnOnCanvas ? undefined : 'true'}
-      className={`fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4 ${
+      className={`fixed inset-x-0 top-16 bottom-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center px-3 sm:px-6 pb-4 ${
         isPickingSpawnOnCanvas ? 'hidden' : ''
       }`}
     >
       <div
-        className={`bg-white rounded-3xl border border-slate-200 p-6 w-full shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] flex flex-col overflow-hidden ${
-          activeModal.type === 'action' ? 'max-w-5xl' : 'max-w-2xl'
+        className={`bg-white rounded-3xl border border-slate-200 p-5 w-full shadow-2xl space-y-3 animate-in fade-in zoom-in-95 duration-150 h-full flex flex-col overflow-hidden ${
+          activeModal.type === 'action' || activeModal.type === 'event' ? 'max-w-6xl' : 'max-w-5xl'
         }`}
       >
         {/* Barre de navigation rapide 1-clic entre toutes les étapes & sous-étapes de la règle */}
@@ -183,13 +183,14 @@ export const RuleSlotEditModal: React.FC<RuleSlotEditModalProps> = ({
                   <button
                     type="button"
                     onClick={() => openRuleSubjectModal(modalRule, 'choose_state')}
+                    title={modalSubjectHint ? `État de ${modalSubjectHint}` : 'État du Sujet'}
                     className={`px-2 py-1 rounded-lg font-bold transition-all cursor-pointer ${
                       activeModal.type === 'subject' && activeModal.subStep === 'choose_state'
                         ? 'bg-indigo-600 text-white shadow-2xs'
                         : 'text-indigo-700 bg-indigo-50 hover:bg-indigo-100'
                     }`}
                   >
-                    🎭 {formatRoleLabel('État Sujet', modalSubjectHint)}
+                    🎭 État
                   </button>
                 )}
               </>
@@ -213,13 +214,14 @@ export const RuleSlotEditModal: React.FC<RuleSlotEditModalProps> = ({
                   <button
                     type="button"
                     onClick={() => openRuleTargetModal(modalRule, 'choose_state')}
+                    title={modalTargetHint ? `État de ${modalTargetHint}` : 'État de la Cible'}
                     className={`px-2 py-1 rounded-lg font-bold transition-all cursor-pointer ${
                       activeModal.type === 'target' && activeModal.subStep === 'choose_state'
                         ? 'bg-emerald-600 text-white shadow-2xs'
                         : 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100'
                     }`}
                   >
-                    🎭 {formatRoleLabel('État Cible', modalTargetHint)}
+                    🎭 État
                   </button>
                 )}
               </>
@@ -267,48 +269,50 @@ export const RuleSlotEditModal: React.FC<RuleSlotEditModalProps> = ({
           </div>
         )}
 
-        {/* 1. SUJET / CIBLE MODAL */}
-        {(activeModal.type === 'subject' || activeModal.type === 'target') && modalRule && (
-          <RuleSubjectTargetModal
-            activeModal={activeModal}
-            setActiveModal={setActiveModal}
-            rule={modalRule}
-            updateRule={updateRule}
-            availableEntityOptions={availableEntityOptions}
-            entityList={entityList}
-            allProjectTags={allProjectTags}
-            getEntityObj={getEntityObj}
-          />
-        )}
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          {/* 1. SUJET / CIBLE MODAL */}
+          {(activeModal.type === 'subject' || activeModal.type === 'target') && modalRule && (
+            <RuleSubjectTargetModal
+              activeModal={activeModal}
+              setActiveModal={setActiveModal}
+              rule={modalRule}
+              updateRule={updateRule}
+              availableEntityOptions={availableEntityOptions}
+              entityList={entityList}
+              allProjectTags={allProjectTags}
+              getEntityObj={getEntityObj}
+            />
+          )}
 
-        {/* 2. ÉVÉNEMENT MODAL */}
-        {activeModal.type === 'event' && modalRule && (
-          <RuleEventModal
-            activeModal={activeModal}
-            setActiveModal={setActiveModal}
-            rule={modalRule}
-            updateRule={updateRule}
-            availableEntityOptions={availableEntityOptions}
-          />
-        )}
+          {/* 2. ÉVÉNEMENT MODAL */}
+          {activeModal.type === 'event' && modalRule && (
+            <RuleEventModal
+              activeModal={activeModal}
+              setActiveModal={setActiveModal}
+              rule={modalRule}
+              updateRule={updateRule}
+              availableEntityOptions={availableEntityOptions}
+            />
+          )}
 
-        {/* 3. ACTION DIRECT MODAL */}
-        {activeModal.type === 'action' && modalRule && (
-          <RuleActionModal
-            activeModal={activeModal}
-            setActiveModal={setActiveModal}
-            rule={modalRule}
-            updateRule={updateRule}
-            entities={entities}
-            availableEntityOptions={availableEntityOptions}
-            allProjectTags={allProjectTags}
-            customSounds={customSounds}
-            customParticles={customParticles}
-            setIsSoundModalOpen={setIsSoundModalOpen}
-            setParticleEditorContext={setParticleEditorContext}
-            getEntityObj={getEntityObj}
-          />
-        )}
+          {/* 3. ACTION DIRECT MODAL */}
+          {activeModal.type === 'action' && modalRule && (
+            <RuleActionModal
+              activeModal={activeModal}
+              setActiveModal={setActiveModal}
+              rule={modalRule}
+              updateRule={updateRule}
+              entities={entities}
+              availableEntityOptions={availableEntityOptions}
+              allProjectTags={allProjectTags}
+              customSounds={customSounds}
+              customParticles={customParticles}
+              setIsSoundModalOpen={setIsSoundModalOpen}
+              setParticleEditorContext={setParticleEditorContext}
+              getEntityObj={getEntityObj}
+            />
+          )}
+        </div>
       </div>
     </div>
   );

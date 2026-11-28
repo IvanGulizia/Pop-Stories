@@ -1,5 +1,13 @@
 import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
-import { Entity, Size, SpawnLocationMode, SpawnRandomZone, SpawnReferenceMode } from '../types';
+import {
+  AnchorBoundsSource,
+  Entity,
+  Size,
+  SnapAnchorPreset,
+  SpawnLocationMode,
+  SpawnRandomZone,
+  SpawnReferenceMode,
+} from '../types';
 import {
   useSceneStore,
   EMPTY_RECORD,
@@ -7,6 +15,12 @@ import {
   DEFAULT_SCENE_BOUNDS,
 } from '../store/useSceneStore';
 import { clampSpawnRandomZone, getDefaultSpawnRandomZone } from '../utils/spawnHelpers';
+import {
+  ANCHOR_PRESET_LABELS,
+  getEntityNormalizedBoundsBox,
+  getEntityReferenceAnchorNormalized,
+  getEntityReferenceAnchorWorldPoint,
+} from '../utils/anchorBounds';
 import { EntityMiniPreview } from './EntityMiniPreview';
 import { EditableNumericValue } from './shared/EditableNumericValue';
 import { formatRoleLabel } from './rulebook/ruleBookTypes';
@@ -48,6 +62,8 @@ export interface SpawnConfigData {
   spawnReferenceEntityId?: string;
   spawnReferenceEntityType?: string;
   spawnReferenceTag?: string;
+  spawnReferenceAnchor?: SnapAnchorPreset;
+  spawnReferenceAnchorBounds?: AnchorBoundsSource;
   spawnImpulseSpeed?: number;
   spawnImpulseAngle?: number;
 }
@@ -71,6 +87,8 @@ interface SpawnLocationPickerProps {
   initialReferenceEntityId?: string;
   initialReferenceEntityType?: string;
   initialReferenceTag?: string;
+  initialReferenceAnchor?: SnapAnchorPreset;
+  initialReferenceAnchorBounds?: AnchorBoundsSource;
   initialImpulseSpeed?: number;
   initialImpulseAngle?: number;
   onConfirm: (data: SpawnConfigData) => void;
@@ -102,6 +120,8 @@ export function SpawnLocationPicker({
   initialReferenceEntityId,
   initialReferenceEntityType,
   initialReferenceTag,
+  initialReferenceAnchor = 'center',
+  initialReferenceAnchorBounds = 'visual',
   initialImpulseSpeed = 0,
   initialImpulseAngle = 0,
   onConfirm,
@@ -148,6 +168,10 @@ export function SpawnLocationPicker({
       ''
   );
   const [refTag, setRefTag] = useState<string>(initialReferenceTag || '');
+  const [refAnchor, setRefAnchor] = useState<SnapAnchorPreset>(initialReferenceAnchor);
+  const [refAnchorBounds, setRefAnchorBounds] = useState<AnchorBoundsSource>(
+    initialReferenceAnchorBounds
+  );
 
   const spawnStatesList = useMemo(() => Object.values(spawnEntity?.states || {}), [spawnEntity]);
 
@@ -436,10 +460,14 @@ export function SpawnLocationPicker({
     const requestId = `spawn_pick_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const refCenter =
       pickMode === 'offset' && effectiveRefEntity && !useEventPointAnchor
-        ? {
-            x: Math.round(effectiveRefEntity.position.x + effectiveRefEntity.size.width / 2),
-            y: Math.round(effectiveRefEntity.position.y + effectiveRefEntity.size.height / 2),
-          }
+        ? (() => {
+            const pt = getEntityReferenceAnchorWorldPoint({
+              entity: effectiveRefEntity,
+              anchor: refAnchor,
+              boundsSource: refAnchorBounds,
+            });
+            return { x: Math.round(pt.x), y: Math.round(pt.y) };
+          })()
         : undefined;
     pendingPickRef.current = { requestId, mode: pickMode, refCenter };
     startSpawnCanvasPick({
@@ -503,6 +531,10 @@ export function SpawnLocationPicker({
         !useEventPointAnchor && (isDirectMode || isOffsetMode) && refMode === 'type' ? refEntityType : undefined,
       spawnReferenceTag:
         !useEventPointAnchor && (isDirectMode || isOffsetMode) && refMode === 'tag' ? cleanRefTag : undefined,
+      spawnReferenceAnchor:
+        !useEventPointAnchor && (isDirectMode || isOffsetMode) ? refAnchor : undefined,
+      spawnReferenceAnchorBounds:
+        !useEventPointAnchor && (isDirectMode || isOffsetMode) ? refAnchorBounds : undefined,
       spawnImpulseSpeed: impulseSpeed > 0 ? Math.round(impulseSpeed) : undefined,
       spawnImpulseAngle: impulseSpeed > 0 ? normalizeDeg(impulseAngle) : undefined,
     });
@@ -710,6 +742,75 @@ export function SpawnLocationPicker({
           Utilisera automatiquement la position du dernier objet créé durant cette règle (idéal pour des créations en chaîne).
         </div>
       )}
+
+      {!useEventPointAnchor && (
+        <div className="p-2.5 bg-white rounded-xl border border-slate-200 space-y-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-[11px] font-bold text-slate-700">Repère de position (Ancre)</span>
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[10px] font-bold">
+              <button
+                type="button"
+                onClick={() => setRefAnchorBounds('visual')}
+                className={`px-2 py-0.5 rounded-md cursor-pointer transition-all ${
+                  refAnchorBounds === 'visual'
+                    ? 'bg-white text-indigo-700 shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                🖼️ Boîte dessin
+              </button>
+              <button
+                type="button"
+                onClick={() => setRefAnchorBounds('collider')}
+                className={`px-2 py-0.5 rounded-md cursor-pointer transition-all ${
+                  refAnchorBounds === 'collider'
+                    ? 'bg-emerald-600 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                🛡️ Limites collider
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-5 gap-1">
+            {(
+              [
+                { id: 'center', label: 'Centre' },
+                { id: 'top', label: 'Haut' },
+                { id: 'bottom', label: 'Bas' },
+                { id: 'left', label: 'Gauche' },
+                { id: 'right', label: 'Droite' },
+                { id: 'top_left', label: '↖ H-G' },
+                { id: 'top_right', label: '↗ H-D' },
+                { id: 'bottom_left', label: '↙ B-G' },
+                { id: 'bottom_right', label: '↘ B-D' },
+                { id: 'pivot', label: 'Pivot' },
+              ] as { id: SnapAnchorPreset; label: string }[]
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setRefAnchor(opt.id)}
+                className={`px-1.5 py-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer truncate ${
+                  refAnchor === opt.id
+                    ? 'bg-indigo-600 text-white border-indigo-700 shadow-2xs'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-indigo-50'
+                }`}
+                title={`Ancrer sur : ${ANCHOR_PRESET_LABELS[opt.id]}`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          {refAnchorBounds === 'collider' && (
+            <div className="text-[10px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1 font-medium">
+              Mesuré sur le rectangle exact du collider de l&apos;objet de référence (indépendant des marges transparentes du dessin).
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 
@@ -868,25 +969,60 @@ export function SpawnLocationPicker({
           {(isDirectMode || isOffsetMode) && renderReferenceSelectorCard()}
 
           {/* 1. DIRECT (AT OBJECT) */}
-          {isDirectMode && (
-            <div className="p-5 bg-amber-50/60 border-2 border-amber-200 rounded-3xl flex flex-col items-center justify-center gap-3 text-center">
-              <div className="w-16 h-16 rounded-2xl bg-white border border-amber-300 flex items-center justify-center shadow-xs">
-                <EntityMiniPreview
-                  entity={effectiveRefEntity}
-                  type={effectiveRefEntity?.type}
-                  size={52}
-                />
+          {isDirectMode && (() => {
+            const colliderBox =
+              !useEventPointAnchor && effectiveRefEntity
+                ? getEntityNormalizedBoundsBox(effectiveRefEntity, 'collider')
+                : null;
+            const anchorNorm =
+              !useEventPointAnchor && effectiveRefEntity
+                ? getEntityReferenceAnchorNormalized(effectiveRefEntity, refAnchor, refAnchorBounds)
+                : { x: 0.5, y: 0.5 };
+            return (
+              <div className="p-5 bg-amber-50/60 border-2 border-amber-200 rounded-3xl flex flex-col items-center justify-center gap-3 text-center">
+                <div className="relative w-20 h-20 rounded-2xl bg-white border border-amber-300 flex items-center justify-center shadow-xs overflow-hidden">
+                  <EntityMiniPreview
+                    entity={effectiveRefEntity}
+                    type={effectiveRefEntity?.type}
+                    size={64}
+                  />
+                  {colliderBox && (
+                    <div
+                      className="absolute border border-dashed border-emerald-500 bg-emerald-500/10 pointer-events-none"
+                      style={{
+                        left: `${colliderBox.minX * 100}%`,
+                        top: `${colliderBox.minY * 100}%`,
+                        width: `${(colliderBox.maxX - colliderBox.minX) * 100}%`,
+                        height: `${(colliderBox.maxY - colliderBox.minY) * 100}%`,
+                      }}
+                    />
+                  )}
+                  {!useEventPointAnchor && (
+                    <div
+                      className="absolute w-3 h-3 -ml-1.5 -mt-1.5 rounded-full bg-indigo-600 border-2 border-white shadow-sm pointer-events-none"
+                      style={{
+                        left: `${Math.max(4, Math.min(96, anchorNorm.x * 100))}%`,
+                        top: `${Math.max(4, Math.min(96, anchorNorm.y * 100))}%`,
+                      }}
+                    />
+                  )}
+                </div>
+                <div>
+                  <h4 className="text-sm font-black text-amber-950">
+                    Apparition sur « {effectiveRefLabel} »
+                    {!useEventPointAnchor && (
+                      <span className="ml-1.5 text-xs font-bold text-indigo-700">
+                        ({ANCHOR_PRESET_LABELS[refAnchor]} · {refAnchorBounds === 'collider' ? 'Collider' : 'Dessin'})
+                      </span>
+                    )}
+                  </h4>
+                  <p className="text-xs text-amber-700/80 mt-1 max-w-md">
+                    Le centre du nouvel objet ({calculatedSpawnWidth}×{calculatedSpawnHeight}px) se placera exactement sur ce repère.
+                  </p>
+                </div>
               </div>
-              <div>
-                <h4 className="text-sm font-black text-amber-950">
-                  Apparition directe et centrée sur « {effectiveRefLabel} »
-                </h4>
-                <p className="text-xs text-amber-700/80 mt-1 max-w-sm">
-                  Le point d'ancrage s'adapte pour que le centre du nouvel objet ({calculatedSpawnWidth}×{calculatedSpawnHeight}px) corresponde exactement au centre de l'objet de référence choisi.
-                </p>
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* 2. RELATIVE OFFSET (Interactive box + optional live scene pick + snap toggle) */}
           {isOffsetMode && (
@@ -945,19 +1081,50 @@ export function SpawnLocationPicker({
 
                 {/* Center Reference Entity or Event Point Crosshair */}
                 <div className="relative z-10 flex flex-col items-center pointer-events-none">
-                  <div className="w-20 h-20 rounded-2xl bg-slate-50 border-2 border-slate-300 flex items-center justify-center p-1.5 shadow-md">
+                  <div className="relative w-20 h-20 rounded-2xl bg-slate-50 border-2 border-slate-300 flex items-center justify-center p-1.5 shadow-md overflow-hidden">
                     {useEventPointAnchor ? (
                       <div className="text-3xl">💥</div>
                     ) : (
-                      <EntityMiniPreview
-                        entity={effectiveRefEntity}
-                        type={effectiveRefEntity?.type}
-                        size={60}
-                      />
+                      <>
+                        <EntityMiniPreview
+                          entity={effectiveRefEntity}
+                          type={effectiveRefEntity?.type}
+                          size={60}
+                        />
+                        {effectiveRefEntity && (() => {
+                          const colliderBox = getEntityNormalizedBoundsBox(effectiveRefEntity, 'collider');
+                          const anchorNorm = getEntityReferenceAnchorNormalized(
+                            effectiveRefEntity,
+                            refAnchor,
+                            refAnchorBounds
+                          );
+                          return (
+                            <>
+                              <div
+                                className="absolute border border-dashed border-emerald-500 bg-emerald-500/10 pointer-events-none"
+                                style={{
+                                  left: `${colliderBox.minX * 100}%`,
+                                  top: `${colliderBox.minY * 100}%`,
+                                  width: `${(colliderBox.maxX - colliderBox.minX) * 100}%`,
+                                  height: `${(colliderBox.maxY - colliderBox.minY) * 100}%`,
+                                }}
+                              />
+                              <div
+                                className="absolute w-3 h-3 -ml-1.5 -mt-1.5 rounded-full bg-indigo-600 border-2 border-white shadow-sm pointer-events-none"
+                                style={{
+                                  left: `${Math.max(4, Math.min(96, anchorNorm.x * 100))}%`,
+                                  top: `${Math.max(4, Math.min(96, anchorNorm.y * 100))}%`,
+                                }}
+                              />
+                            </>
+                          );
+                        })()}
+                      </>
                     )}
                   </div>
-                  <span className="text-[10px] font-black text-slate-700 bg-white/95 border border-slate-200 px-2 py-0.5 rounded-full shadow-2xs mt-1 max-w-[190px] truncate">
+                  <span className="text-[10px] font-black text-slate-700 bg-white/95 border border-slate-200 px-2 py-0.5 rounded-full shadow-2xs mt-1 max-w-[230px] truncate">
                     Ancre : {effectiveRefLabel}
+                    {!useEventPointAnchor ? ` · ${ANCHOR_PRESET_LABELS[refAnchor]} (${refAnchorBounds === 'collider' ? 'Collider' : 'Dessin'})` : ''}
                   </span>
                 </div>
 

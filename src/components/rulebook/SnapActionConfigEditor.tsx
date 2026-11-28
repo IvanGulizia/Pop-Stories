@@ -2,6 +2,7 @@ import React, { useEffect, useId } from 'react';
 import { Check, Crosshair, Magnet, Unlink } from 'lucide-react';
 import {
   ActionTargetMode,
+  AnchorBoundsSource,
   Entity,
   EntityId,
   EntityType,
@@ -42,6 +43,8 @@ export interface SnapActionConfigDraft {
   snapAlignment?: SnapAlignmentMode;
   snapSourceAnchor?: SnapAnchorPreset;
   snapTargetAnchor?: SnapAnchorPreset;
+  snapSourceAnchorBounds?: AnchorBoundsSource;
+  snapTargetAnchorBounds?: AnchorBoundsSource;
   snapCustomSourceAnchor?: Position;
   snapCustomTargetAnchor?: Position;
   snapOffsetX?: number;
@@ -591,6 +594,65 @@ export const SnapActionConfigEditor: React.FC<SnapActionConfigEditorProps> = ({
             </div>
           )}
 
+          {(alignment === 'anchor_offset' || alignment === 'edge_closest') && (
+            <div className="grid grid-cols-2 gap-2 p-2 bg-slate-50 rounded-xl border border-slate-200">
+              <div>
+                <span className="text-[10px] font-bold text-slate-600 block mb-1">Mesure objet</span>
+                <div className="grid grid-cols-2 rounded-lg border border-slate-200 bg-white p-0.5 text-[10px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => onPatch({ snapSourceAnchorBounds: 'visual' })}
+                    className={`py-0.5 rounded-md cursor-pointer transition-all ${
+                      (draft.snapSourceAnchorBounds || 'visual') === 'visual'
+                        ? 'bg-cyan-600 text-white shadow-2xs'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    Dessin
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onPatch({ snapSourceAnchorBounds: 'collider' })}
+                    className={`py-0.5 rounded-md cursor-pointer transition-all ${
+                      draft.snapSourceAnchorBounds === 'collider'
+                        ? 'bg-emerald-600 text-white shadow-2xs'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    Collider
+                  </button>
+                </div>
+              </div>
+              <div>
+                <span className="text-[10px] font-bold text-slate-600 block mb-1">Mesure cible</span>
+                <div className="grid grid-cols-2 rounded-lg border border-slate-200 bg-white p-0.5 text-[10px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => onPatch({ snapTargetAnchorBounds: 'visual' })}
+                    className={`py-0.5 rounded-md cursor-pointer transition-all ${
+                      (draft.snapTargetAnchorBounds || 'visual') === 'visual'
+                        ? 'bg-indigo-600 text-white shadow-2xs'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    Dessin
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onPatch({ snapTargetAnchorBounds: 'collider' })}
+                    className={`py-0.5 rounded-md cursor-pointer transition-all ${
+                      draft.snapTargetAnchorBounds === 'collider'
+                        ? 'bg-emerald-600 text-white shadow-2xs'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    Collider
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {alignment === 'anchor_offset' && (
             <div className="space-y-2">
               <div className="grid grid-cols-2 gap-2">
@@ -882,6 +944,14 @@ export const SnapActionConfigEditor: React.FC<SnapActionConfigEditorProps> = ({
             snapAlignment: alignment,
             snapSourceAnchor: alignment === 'anchor_offset' ? draft.snapSourceAnchor || 'center' : undefined,
             snapTargetAnchor: alignment === 'anchor_offset' ? draft.snapTargetAnchor || 'center' : undefined,
+            snapSourceAnchorBounds:
+              alignment === 'anchor_offset' || alignment === 'edge_closest'
+                ? draft.snapSourceAnchorBounds || 'visual'
+                : undefined,
+            snapTargetAnchorBounds:
+              alignment === 'anchor_offset' || alignment === 'edge_closest'
+                ? draft.snapTargetAnchorBounds || 'visual'
+                : undefined,
             snapCustomSourceAnchor:
               alignment === 'anchor_offset' && draft.snapSourceAnchor === 'custom_canvas'
                 ? draft.snapCustomSourceAnchor || { x: 0.5, y: 0.5 }
