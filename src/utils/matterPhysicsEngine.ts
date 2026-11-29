@@ -2673,18 +2673,24 @@ export function stepMatterPhysics(params: {
       rotatedPointA = rotateVector(localPointA.x, localPointA.y, parentBody.angle);
     }
 
+    const rawSpringStiff = offset?.springStiffness ?? 160;
+    const rawSpringDamp = offset?.springDamping ?? 12;
     const stiffness =
       attachMode === 'physics_joint'
         ? offset?.springStiffness !== undefined
           ? Math.max(0.06, Math.min(0.98, offset.springStiffness / 520))
           : 0.85
-        : Math.max(0.015, Math.min(0.65, (offset?.springStiffness ?? 160) / 620));
+        : rawSpringStiff <= 1.5
+        ? Math.max(0.02, Math.min(0.95, rawSpringStiff))
+        : Math.max(0.015, Math.min(0.65, rawSpringStiff / 620));
     const damping =
       attachMode === 'physics_joint'
         ? offset?.springDamping !== undefined
           ? Math.max(0.005, Math.min(0.45, offset.springDamping / 140))
           : 0.05
-        : Math.max(0.02, Math.min(0.45, (offset?.springDamping ?? 12) / 42));
+        : rawSpringDamp <= 1.5
+        ? Math.max(0.01, Math.min(0.6, rawSpringDamp))
+        : Math.max(0.02, Math.min(0.45, rawSpringDamp / 42));
 
     const desiredBodyA = useBodyA && parentBody ? parentBody : undefined;
     const prevBodyA = existingConstraint?.bodyA || undefined;
@@ -2898,6 +2904,7 @@ export function stepMatterPhysics(params: {
     const bodyB = bodyMap.get(entity.id);
     const wantsBidirectional = Boolean(
       rt?.isSnapped &&
+        !rt.isSettling &&
         rt.attachBehavior === 'bidirectional_joint' &&
         snapCfg &&
         targetEnt &&
@@ -4867,12 +4874,18 @@ export function stepMatterPhysics(params: {
             childAnchorX = dragPivot.x;
             childAnchorY = dragPivot.y;
           } else {
+            const rawSpringStiff = offset.springStiffness ?? 160;
+            const rawSpringDamp = offset.springDamping ?? 12;
+            const effectiveStiffness =
+              rawSpringStiff <= 1.5 ? 20 + Math.max(0.02, rawSpringStiff) * 320 : rawSpringStiff;
+            const effectiveDamping =
+              rawSpringDamp <= 1.5 ? 2 + Math.max(0.01, rawSpringDamp) * 26 : rawSpringDamp;
             const spRes = stepSpring2D({
               state: spState,
               targetX: targetAnchorX,
               targetY: targetAnchorY,
-              stiffness: offset.springStiffness ?? 160,
-              damping: offset.springDamping ?? 12,
+              stiffness: effectiveStiffness,
+              damping: effectiveDamping,
               gravity: offset.springGravity ?? 0,
               maxDistance: offset.springMaxDistance ?? 0,
               limitMaxDistance: Boolean(offset.springLimitMaxDistance),

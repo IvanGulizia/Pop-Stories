@@ -1133,4 +1133,134 @@ describe('Canvas libre par défaut, magnétisme drag, état en traction & repèr
     runGhostDrag(true);
     runGhostDrag(false);
   });
+
+  it('glisse progressivement sans téléportation en mode magnetic_smooth y compris avec parent_rigid', () => {
+    const piece = makeEntity('piece', {
+      position: { x: 140, y: 100 },
+    });
+    const socket = makeEntity('socket', {
+      position: { x: 200, y: 100 },
+    });
+    const config: SnapBehaviorConfig = {
+      id: 'snap-smooth',
+      type: 'snap',
+      enabled: true,
+      targetType: 'entity',
+      targetEntityId: 'socket',
+      snapTrigger: 'on_release',
+      snapRadius: 80,
+      snapMode: 'magnetic_smooth',
+      smoothSpeed: 0.3,
+      snapAlignment: 'center',
+      attachBehavior: 'parent_rigid',
+    };
+
+    // Frame 1 : déclenchement au relâcher -> entre en settling doux, pas de téléportation à 200
+    const step1 = stepSnapSolver({
+      entity: piece,
+      config,
+      runtime: createInitialSnapRuntimeEntry(),
+      allEntities: { piece, socket },
+      dt: 1 / 60,
+      isDragging: false,
+      justReleased: true,
+    });
+    expect(step1.nextRuntime.isSnapped).toBe(true);
+    expect(step1.nextRuntime.isSettling).toBe(true);
+    expect(step1.parentMutation).toBeUndefined();
+    expect(step1.nextPosition!.x).toBeGreaterThan(140);
+    expect(step1.nextPosition!.x).toBeLessThan(160);
+
+    // Continuer ~40 frames : approche monotone vers 200 puis verrouillage final du parent
+    let curEntity = { ...piece, position: step1.nextPosition! };
+    let curRt = step1.nextRuntime;
+    let settledParentMutation: ReturnType<typeof stepSnapSolver>['parentMutation'];
+    for (let i = 0; i < 45; i++) {
+      const s = stepSnapSolver({
+        entity: curEntity,
+        config,
+        runtime: curRt,
+        allEntities: { piece: curEntity, socket },
+        dt: 1 / 60,
+        isDragging: false,
+        justReleased: false,
+      });
+      curRt = s.nextRuntime;
+      if (s.nextPosition) {
+        curEntity = { ...curEntity, position: s.nextPosition };
+      }
+      if (s.parentMutation) {
+        settledParentMutation = s.parentMutation;
+        break;
+      }
+    }
+    expect(curRt.isSettling).toBe(false);
+    expect(settledParentMutation).toBeDefined();
+    expect(settledParentMutation?.parentId).toBe('socket');
+    expect(Math.abs(curEntity.position.x - 200)).toBeLessThan(1.6);
+  });
+
+  it('applique correctement les valeurs normalisées (0..1) de parent_spring lors du snap sans téléporter au déclenchement', () => {
+    const snapCfg: SnapBehaviorConfig = {
+      id: 'snap-spring',
+      type: 'snap',
+      enabled: true,
+      snapRole: 'magnet_object',
+      targetType: 'entity',
+      targetEntityId: 'anchor',
+      snapTrigger: 'on_release',
+      snapRadius: 80,
+      snapMode: 'magnetic_smooth',
+      snapAlignment: 'center',
+      attachBehavior: 'parent_spring',
+      springStiffness: 0.25,
+      springDamping: 0.18,
+    };
+
+    let ball = makeEntity('ball', {
+      position: { x: 150, y: 100 },
+      behaviors: [snapCfg],
+    });
+    const anchor = makeEntity('anchor', {
+      position: { x: 200, y: 100 },
+    });
+
+    // Simuler drag puis relâchement dans la zone de snap
+    setActiveDragPosition('ball', { x: 150, y: 100 });
+    stepMatterPhysics({
+      entities: { ball, anchor },
+      canvasBounds: { width: 800, height: 600 },
+      deltaTime: 1 / 60,
+    });
+    setActiveDragPosition('ball', null);
+
+    const releaseTick = stepMatterPhysics({
+      entities: { ball, anchor },
+      canvasBounds: { width: 800, height: 600 },
+      deltaTime: 1 / 60,
+    });
+    expect(releaseTick.snapEvents?.some((ev) => ev.phase === 'enter')).toBe(true);
+    expect(releaseTick.snapParentMutations).toHaveLength(1);
+    const mut = releaseTick.snapParentMutations![0];
+    // Au tick de capture, ne téléporte pas directement sur x=200
+    expect(ball.position.x).toBe(150);
+
+    // Appliquer le parenting résultant et exécuter 10 ticks ressort -> progression significative grâce à la conversion d'unités
+    ball = {
+      ...ball,
+      parentId: mut.parentId,
+      parentOffset: mut.customOffset,
+    };
+    for (let i = 0; i < 10; i++) {
+      const tick = stepMatterPhysics({
+        entities: { ball, anchor },
+        canvasBounds: { width: 800, height: 600 },
+        deltaTime: 1 / 60,
+      });
+      if (tick.updatedTransforms.ball?.position) {
+        ball = { ...ball, position: tick.updatedTransforms.ball.position };
+      }
+    }
+    expect(ball.position.x).toBeGreaterThan(170);
+  });
 });

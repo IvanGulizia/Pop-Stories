@@ -22,6 +22,7 @@ export interface SnapRuntimeEntry {
   snappedAtPos?: Position;
   isApproaching?: boolean;
   isPulling?: boolean;
+  isSettling?: boolean;
   prePullStateId?: StateId;
 }
 
@@ -92,8 +93,35 @@ export function createInitialSnapRuntimeEntry(): SnapRuntimeEntry {
     cooldownRemaining: 0,
     isApproaching: false,
     isPulling: false,
+    isSettling: false,
     prePullStateId: undefined,
   };
+}
+
+export function computeSmoothSnapAlpha(smoothSpeed: number | undefined, safeDt: number): number {
+  const smooth = Math.max(0.05, Math.min(1, smoothSpeed ?? 0.3));
+  return 1 - Math.exp(-(2.5 + smooth * 18) * safeDt);
+}
+
+function interpolateSnapStep(
+  currentPos: Position,
+  goalPos: Position,
+  currentRotDeg: number | undefined,
+  goalRotDeg: number | undefined,
+  smoothSpeed: number | undefined,
+  safeDt: number
+): { pos: Position; rotDeg: number | undefined } {
+  const alpha = computeSmoothSnapAlpha(smoothSpeed, safeDt);
+  const pos: Position = {
+    x: Math.round((currentPos.x + (goalPos.x - currentPos.x) * alpha) * 100) / 100,
+    y: Math.round((currentPos.y + (goalPos.y - currentPos.y) * alpha) * 100) / 100,
+  };
+  let rotDeg: number | undefined = goalRotDeg;
+  if (goalRotDeg !== undefined && currentRotDeg !== undefined) {
+    const diff = ((goalRotDeg - currentRotDeg + 540) % 360) - 180;
+    rotDeg = Math.round((currentRotDeg + diff * alpha) * 100) / 100;
+  }
+  return { pos, rotDeg };
 }
 
 function getNormalizedPresetAnchor(anchor: SnapAnchorPreset = 'center'): Position {
@@ -688,6 +716,7 @@ export function stepSnapSolver(input: SnapStepInput): SnapStepResult {
       nextRuntime.isSnapped = false;
       nextRuntime.snappedTargetId = null;
       nextRuntime.attachBehavior = null;
+      nextRuntime.isSettling = false;
       nextRuntime.cooldownRemaining = cooldownSec;
       return {
         nextRuntime,
@@ -738,6 +767,7 @@ export function stepSnapSolver(input: SnapStepInput): SnapStepResult {
       nextRuntime.attachBehavior = null;
       nextRuntime.cooldownRemaining = cooldownSec;
       nextRuntime.isPulling = false;
+      nextRuntime.isSettling = false;
       nextRuntime.prePullStateId = undefined;
       return {
         nextRuntime,
@@ -793,12 +823,52 @@ export function stepSnapSolver(input: SnapStepInput): SnapStepResult {
     const isParentMode = isSnapParentAttachBehavior(attachBehavior);
     const isFreezeMode = attachBehavior === 'freeze_physics';
     const isPosOnlyMode = attachBehavior === 'position_only';
+    const isSpringParent = attachBehavior === 'parent_spring';
 
     let nextPosition: Position | undefined;
     let nextRotationDeg: number | undefined;
     let parentMutation: SnapStepResult['parentMutation'];
+    const distToGoal = Math.hypot(
+      entity.position.x - goal.goalTopLeft.x,
+      entity.position.y - goal.goalTopLeft.y
+    );
 
-    if (isParentMode) {
+    if (nextRuntime.isSettling) {
+      if (!isDragging) {
+        if (config.snapMode === 'magnetic_smooth' && !isSpringParent && distToGoal > 1.5) {
+          const step = interpolateSnapStep(
+            entity.position,
+            goal.goalTopLeft,
+            currentRotationDeg,
+            goal.goalRotationDeg,
+            config.smoothSpeed,
+            safeDt
+          );
+          nextPosition = step.pos;
+          nextRotationDeg = step.rotDeg;
+        } else {
+          nextRuntime.isSettling = false;
+          if (!isSpringParent) {
+            nextPosition = goal.goalTopLeft;
+            nextRotationDeg = goal.goalRotationDeg;
+          }
+          if (isParentMode && entity.parentId !== snappedTarget.id) {
+            const alignedChild = { ...entity, position: goal.goalTopLeft };
+            const computed = buildSnapParentOffset({
+              alignedChild,
+              target: snappedTarget,
+              config,
+              attachBehavior,
+            });
+            parentMutation = {
+              childId: entity.id,
+              parentId: snappedTarget.id,
+              customOffset: computed,
+            };
+          }
+        }
+      }
+    } else if (isParentMode) {
       if (entity.parentId !== snappedTarget.id) {
         const alignedChild = { ...entity, position: goal.goalTopLeft };
         const computed = buildSnapParentOffset({
@@ -807,8 +877,10 @@ export function stepSnapSolver(input: SnapStepInput): SnapStepResult {
           config,
           attachBehavior,
         });
-        nextPosition = goal.goalTopLeft;
-        nextRotationDeg = goal.goalRotationDeg;
+        if (!isSpringParent || config.snapMode !== 'magnetic_smooth') {
+          nextPosition = goal.goalTopLeft;
+          nextRotationDeg = goal.goalRotationDeg;
+        }
         parentMutation = {
           childId: entity.id,
           parentId: snappedTarget.id,
@@ -816,21 +888,23 @@ export function stepSnapSolver(input: SnapStepInput): SnapStepResult {
         };
       }
     } else if (!isBidirectionalMode && !isDragging) {
-      const distToGoal = Math.hypot(
-        entity.position.x - goal.goalTopLeft.x,
-        entity.position.y - goal.goalTopLeft.y
-      );
       if (config.snapMode === 'magnetic_smooth' && distToGoal > 1.2) {
-        const smooth = Math.max(0.05, Math.min(1, config.smoothSpeed ?? 0.3));
-        const alpha = 1 - Math.exp(-(8 + smooth * 42) * safeDt);
-        nextPosition = {
-          x: Math.round((entity.position.x + (goal.goalTopLeft.x - entity.position.x) * alpha) * 100) / 100,
-          y: Math.round((entity.position.y + (goal.goalTopLeft.y - entity.position.y) * alpha) * 100) / 100,
-        };
+        const step = interpolateSnapStep(
+          entity.position,
+          goal.goalTopLeft,
+          currentRotationDeg,
+          goal.goalRotationDeg,
+          config.smoothSpeed,
+          safeDt
+        );
+        nextPosition = step.pos;
+        nextRotationDeg = step.rotDeg;
       } else if (distToGoal > 0.2 || isPosOnlyMode || isFreezeMode) {
         nextPosition = goal.goalTopLeft;
-      }
-      if (goal.goalRotationDeg !== undefined) {
+        if (goal.goalRotationDeg !== undefined) {
+          nextRotationDeg = goal.goalRotationDeg;
+        }
+      } else if (goal.goalRotationDeg !== undefined) {
         nextRotationDeg = goal.goalRotationDeg;
       }
     }
@@ -839,8 +913,8 @@ export function stepSnapSolver(input: SnapStepInput): SnapStepResult {
       nextRuntime,
       nextPosition,
       nextRotationDeg,
-      zeroVelocity: isFreezeMode || isPosOnlyMode,
-      freezeStatic: isFreezeMode,
+      zeroVelocity: isFreezeMode || isPosOnlyMode || Boolean(nextRuntime.isSettling),
+      freezeStatic: isFreezeMode && !nextRuntime.isSettling,
       parentMutation,
       ...(pullStateChange ? { stateChange: pullStateChange } : {}),
       activeLink: {
@@ -968,23 +1042,46 @@ export function stepSnapSolver(input: SnapStepInput): SnapStepResult {
 
   const isParentMode = isSnapParentAttachBehavior(attachBehavior);
   const isFreezeMode = attachBehavior === 'freeze_physics';
+  const isSpringParent = attachBehavior === 'parent_spring';
+  const entryDistToGoal = Math.hypot(
+    probeEntity.position.x - candidate.goalTopLeft.x,
+    probeEntity.position.y - candidate.goalTopLeft.y
+  );
 
   let nextPosition: Position = candidate.goalTopLeft;
-  if (
-    config.snapMode === 'magnetic_smooth' &&
-    !isParentMode &&
-    attachBehavior !== 'bidirectional_joint'
-  ) {
-    const smooth = Math.max(0.05, Math.min(1, config.smoothSpeed ?? 0.3));
-    const alpha = 1 - Math.exp(-(8 + smooth * 42) * safeDt);
-    nextPosition = {
-      x: Math.round((probeEntity.position.x + (candidate.goalTopLeft.x - probeEntity.position.x) * alpha) * 100) / 100,
-      y: Math.round((probeEntity.position.y + (candidate.goalTopLeft.y - probeEntity.position.y) * alpha) * 100) / 100,
-    };
+  let nextRotationDeg: number | undefined = candidate.goalRotationDeg;
+  let deferParentUntilSettled = false;
+
+  if (config.snapMode === 'magnetic_smooth') {
+    if (isSpringParent) {
+      // Laisser stepSpring2D tirer progressivement l'objet depuis sa position courante vers la cible
+      nextRuntime.isSettling = false;
+      nextPosition = probeEntity.position;
+      nextRotationDeg = currentRotationDeg;
+    } else if (entryDistToGoal > 1.5) {
+      nextRuntime.isSettling = true;
+      const step = interpolateSnapStep(
+        probeEntity.position,
+        candidate.goalTopLeft,
+        currentRotationDeg,
+        candidate.goalRotationDeg,
+        config.smoothSpeed,
+        safeDt
+      );
+      nextPosition = step.pos;
+      nextRotationDeg = step.rotDeg;
+      if (isParentMode) {
+        deferParentUntilSettled = true;
+      }
+    } else {
+      nextRuntime.isSettling = false;
+    }
+  } else {
+    nextRuntime.isSettling = false;
   }
 
   let parentMutation: SnapStepResult['parentMutation'];
-  if (isParentMode && entity.parentId !== candidate.target.id) {
+  if (isParentMode && !deferParentUntilSettled && entity.parentId !== candidate.target.id) {
     const alignedChild = { ...entity, position: candidate.goalTopLeft };
     const computed = buildSnapParentOffset({
       alignedChild,
@@ -1002,9 +1099,9 @@ export function stepSnapSolver(input: SnapStepInput): SnapStepResult {
   return {
     nextRuntime,
     nextPosition,
-    nextRotationDeg: candidate.goalRotationDeg,
+    nextRotationDeg,
     zeroVelocity: true,
-    freezeStatic: isFreezeMode,
+    freezeStatic: isFreezeMode && !nextRuntime.isSettling,
     parentMutation,
     snapEvent: {
       phase: 'enter',

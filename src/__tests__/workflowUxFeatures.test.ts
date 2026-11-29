@@ -21,6 +21,7 @@ import {
   resolveWizardTargetHint,
 } from '../components/rulebook/ruleBookTypes';
 import { resolveShowCanvasContextActionButton } from '../utils/deviceDetection';
+import { reorderFramesWithActiveIndex } from '../components/timeline/FlipbookTimelineDock';
 
 function makeEntity(overrides: Partial<Entity> & { id: string }): Entity {
   const { id, ...rest } = overrides;
@@ -456,5 +457,28 @@ describe('workflowUxFeatures — clipboard, rule links, multi-selection & z-orde
     expect(resolveShowCanvasContextActionButton(undefined, true)).toBe(true);
     expect(resolveShowCanvasContextActionButton(true, false)).toBe(true);
     expect(resolveShowCanvasContextActionButton(false, true)).toBe(false);
+  });
+
+  it('reorderFramesWithActiveIndex réordonne les frames et conserve la sélection cohérente', () => {
+    const frames = ['F1', 'F2', 'F3', 'F4'];
+
+    // Déplacer la frame active (F2: index 1 -> index 3)
+    const r1 = reorderFramesWithActiveIndex(frames, 1, 3, 1);
+    expect(r1.frames).toEqual(['F1', 'F3', 'F4', 'F2']);
+    expect(r1.activeIndex).toBe(3);
+
+    // Déplacer F4 (index 3) avant F2 active (index 1 -> cible 0) : F2 glisse à index 2
+    const r2 = reorderFramesWithActiveIndex(frames, 3, 0, 1);
+    expect(r2.frames).toEqual(['F4', 'F1', 'F2', 'F3']);
+    expect(r2.activeIndex).toBe(2);
+
+    // Déplacer F1 (index 0) après F2 active (index 1 -> cible 2) : F2 glisse à index 0
+    const r3 = reorderFramesWithActiveIndex(frames, 0, 2, 1);
+    expect(r3.frames).toEqual(['F2', 'F3', 'F1', 'F4']);
+    expect(r3.activeIndex).toBe(0);
+
+    // No-op si identique ou hors bornes
+    expect(reorderFramesWithActiveIndex(frames, 1, 1, 1)).toEqual({ frames, activeIndex: 1 });
+    expect(reorderFramesWithActiveIndex(frames, -1, 2, 1)).toEqual({ frames, activeIndex: 1 });
   });
 });

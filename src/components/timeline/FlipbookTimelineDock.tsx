@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Play,
   Pause,
@@ -13,9 +14,49 @@ import {
   ArrowLeftRight,
   ArrowRightToLine,
   Layers,
+  GripVertical,
 } from 'lucide-react';
 import { AnimationFrame, AnimationLoopMode } from '../../types';
 import { renderFrameThumbnailSvg } from './FlipbookPreviewModal';
+
+export function reorderFramesWithActiveIndex<T>(
+  frames: T[],
+  fromIdx: number,
+  toIdx: number,
+  activeIdx: number
+): { frames: T[]; activeIndex: number } {
+  if (
+    fromIdx < 0 ||
+    fromIdx >= frames.length ||
+    toIdx < 0 ||
+    toIdx >= frames.length ||
+    fromIdx === toIdx
+  ) {
+    return { frames, activeIndex: activeIdx };
+  }
+  const nextFrames = [...frames];
+  const [moved] = nextFrames.splice(fromIdx, 1);
+  nextFrames.splice(toIdx, 0, moved);
+
+  let nextActive = activeIdx;
+  if (activeIdx === fromIdx) {
+    nextActive = toIdx;
+  } else if (fromIdx < activeIdx && toIdx >= activeIdx) {
+    nextActive = activeIdx - 1;
+  } else if (fromIdx > activeIdx && toIdx <= activeIdx) {
+    nextActive = activeIdx + 1;
+  }
+  return { frames: nextFrames, activeIndex: nextActive };
+}
+
+interface TimelineDragState {
+  fromIdx: number;
+  insertIdx: number;
+  pointerX: number;
+  pointerY: number;
+  offsetX: number;
+  offsetY: number;
+}
 
 interface FlipbookTimelineDockProps {
   frames: AnimationFrame[];
@@ -34,6 +75,7 @@ interface FlipbookTimelineDockProps {
   onDuplicateFrame: (idx: number) => void;
   onAddEmptyFrame: () => void;
   onMoveFrame: (idx: number, dir: -1 | 1) => void;
+  onReorderFrame?: (fromIdx: number, toIdx: number) => void;
   onDeleteFrame: (idx: number) => void;
 }
 
@@ -54,8 +96,126 @@ export function FlipbookTimelineDock({
   onDuplicateFrame,
   onAddEmptyFrame,
   onMoveFrame,
+  onReorderFrame,
   onDeleteFrame,
 }: FlipbookTimelineDockProps) {
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  const [dragState, setDragState] = useState<TimelineDragState | null>(null);
+  const dragStateRef = useRef<TimelineDragState | null>(null);
+  const framesRef = useRef(frames);
+  framesRef.current = frames;
+  const onMoveFrameRef = useRef(onMoveFrame);
+  onMoveFrameRef.current = onMoveFrame;
+  const onReorderFrameRef = useRef(onReorderFrame);
+  onReorderFrameRef.current = onReorderFrame;
+
+  const computeInsertIndex = (clientX: number): number => {
+    const curFrames = framesRef.current;
+    for (let i = 0; i < curFrames.length; i++) {
+      const el = frameCardRefs.current[curFrames[i].id];
+      if (!el) continue;
+      const rect = el.getBoundingClientRect();
+      const midX = rect.left + rect.width / 2;
+      if (clientX < midX) {
+        return i;
+      }
+    }
+    return curFrames.length;
+  };
+
+  useEffect(() => {
+    if (!dragState) return;
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const cur = dragStateRef.current;
+      if (!cur) return;
+
+      // Auto-scroll horizontal si proche des bords de la pellicule
+      const stripEl = stripRef.current;
+      if (stripEl) {
+        const sRect = stripEl.getBoundingClientRect();
+        if (e.clientX < sRect.left + 36) {
+          stripEl.scrollLeft = Math.max(0, stripEl.scrollLeft - 14);
+        } else if (e.clientX > sRect.right - 36) {
+          stripEl.scrollLeft += 14;
+        }
+      }
+
+      const nextInsertIdx = computeInsertIndex(e.clientX);
+      const updated: TimelineDragState = {
+        ...cur,
+        insertIdx: nextInsertIdx,
+        pointerX: e.clientX,
+        pointerY: e.clientY,
+      };
+      dragStateRef.current = updated;
+      setDragState(updated);
+    };
+
+    const finishDrag = (commit: boolean) => {
+      const cur = dragStateRef.current;
+      dragStateRef.current = null;
+      setDragState(null);
+      if (!commit || !cur) return;
+      const curFrames = framesRef.current;
+      const finalToIdx = cur.insertIdx > cur.fromIdx ? cur.insertIdx - 1 : cur.insertIdx;
+      if (finalToIdx !== cur.fromIdx && finalToIdx >= 0 && finalToIdx < curFrames.length) {
+        if (onReorderFrameRef.current) {
+          onReorderFrameRef.current(cur.fromIdx, finalToIdx);
+        } else {
+          const dir: -1 | 1 = finalToIdx > cur.fromIdx ? 1 : -1;
+          const steps = Math.abs(finalToIdx - cur.fromIdx);
+          for (let s = 0; s < steps; s++) {
+            onMoveFrameRef.current(cur.fromIdx + dir * s, dir);
+          }
+        }
+      }
+    };
+
+    const handlePointerUp = () => finishDrag(true);
+    const handlePointerCancel = () => finishDrag(false);
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerCancel);
+
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerCancel);
+    };
+  }, [Boolean(dragState)]);
+
+  const handleStartFrameDrag = (e: React.PointerEvent<HTMLButtonElement>, idx: number, frameId: string) => {
+    if (frames.length <= 1) return;
+    e.stopPropagation();
+    e.preventDefault();
+    try {
+      e.currentTarget.releasePointerCapture?.(e.pointerId);
+    } catch {
+      // noop si non capturé
+    }
+    const cardEl = frameCardRefs.current[frameId];
+    const rect = cardEl?.getBoundingClientRect();
+    const initial: TimelineDragState = {
+      fromIdx: idx,
+      insertIdx: idx,
+      pointerX: e.clientX,
+      pointerY: e.clientY,
+      offsetX: rect ? e.clientX - (rect.left + rect.width / 2) : 0,
+      offsetY: rect ? e.clientY - (rect.top + rect.height / 2) : 0,
+    };
+    dragStateRef.current = initial;
+    setDragState(initial);
+  };
+
+  const hasValidDropTarget =
+    dragState !== null &&
+    dragState.insertIdx !== dragState.fromIdx &&
+    dragState.insertIdx !== dragState.fromIdx + 1;
+
+  const draggedFrame = dragState ? frames[dragState.fromIdx] : null;
+
   return (
     <div className="border-t border-slate-200 bg-white px-4 py-2.5 shrink-0 flex flex-col gap-2 shadow-[0_-4px_16px_rgba(15,23,42,0.04)]">
       {/* Barre supérieure de transport & cadence */}
@@ -234,89 +394,147 @@ export function FlipbookTimelineDock({
         </div>
       </div>
 
-      {/* Pellicule / Filmstrip des Frames */}
-      <div className="flex items-center gap-2 overflow-x-auto py-1 px-0.5">
+      {/* Pellicule / Filmstrip des Frames avec poignée Drag & Drop et marqueur d'insertion */}
+      <div
+        ref={stripRef}
+        className="flex items-center gap-1.5 overflow-x-auto py-1.5 px-1"
+      >
         {frames.map((fr, idx) => {
           const isActive = idx === safeActiveIdx;
-          return (
-            <div
-              key={fr.id}
-              ref={(el) => {
-                frameCardRefs.current[fr.id] = el;
-              }}
-              onClick={() => onSelectFrame(idx)}
-              className={`relative group shrink-0 w-16 h-16 rounded-2xl border-2 flex items-center justify-center p-1.5 cursor-pointer transition-all ${
-                isActive
-                  ? 'border-violet-600 bg-violet-50/70 shadow-sm ring-2 ring-violet-500/20 scale-[1.02]'
-                  : 'border-slate-200 bg-slate-50 hover:border-slate-300 hover:bg-white'
-              }`}
-              title={`Frame ${idx + 1} (${fr.vectorPaths?.length || 0} tracés)`}
-            >
-              {renderFrameThumbnailSvg(fr)}
-              <span
-                className={`absolute bottom-1 left-1 text-[9px] font-mono font-black px-1.5 py-0.2 rounded-md ${
-                  isActive ? 'bg-violet-600 text-white' : 'bg-slate-200/90 text-slate-700'
-                }`}
-              >
-                F{idx + 1}
-              </span>
+          const isDraggedSource = dragState?.fromIdx === idx;
+          const showInsertBarBefore = hasValidDropTarget && dragState?.insertIdx === idx;
+          const shiftRight =
+            hasValidDropTarget && dragState && idx >= dragState.insertIdx && idx < dragState.fromIdx;
+          const shiftLeft =
+            hasValidDropTarget && dragState && idx > dragState.fromIdx && idx < dragState.insertIdx;
 
-              {/* Actions rapides sur la frame au survol */}
-              <div className="absolute -top-1.5 -right-1.5 hidden group-hover:flex items-center gap-0.5 z-10">
-                {idx > 0 && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onMoveFrame(idx, -1);
-                    }}
-                    className="w-4.5 h-4.5 rounded-full bg-white border border-slate-300 text-slate-700 flex items-center justify-center shadow-xs cursor-pointer hover:bg-slate-100"
-                    title="Déplacer avant"
-                  >
-                    <ChevronLeft className="w-2.5 h-2.5" />
-                  </button>
-                )}
-                {idx < frames.length - 1 && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onMoveFrame(idx, 1);
-                    }}
-                    className="w-4.5 h-4.5 rounded-full bg-white border border-slate-300 text-slate-700 flex items-center justify-center shadow-xs cursor-pointer hover:bg-slate-100"
-                    title="Déplacer après"
-                  >
-                    <ChevronRight className="w-2.5 h-2.5" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDuplicateFrame(idx);
-                  }}
-                  className="w-4.5 h-4.5 rounded-full bg-violet-600 text-white flex items-center justify-center shadow-xs cursor-pointer hover:bg-violet-700"
-                  title="Dupliquer cette frame"
+          return (
+            <React.Fragment key={fr.id}>
+              {/* Barre d'insertion visuelle avant la frame */}
+              {showInsertBarBefore && (
+                <div
+                  aria-hidden="true"
+                  className="relative shrink-0 w-1.5 h-16 rounded-full bg-violet-600 shadow-[0_0_12px_rgba(124,58,237,0.75)] flex flex-col items-center justify-between -mx-0.5 transition-all"
                 >
-                  <Copy className="w-2.5 h-2.5" />
-                </button>
+                  <span className="w-2.5 h-2.5 rounded-full bg-violet-600 border-2 border-white -mt-1 shadow-xs" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-violet-600 border-2 border-white -mb-1 shadow-xs" />
+                </div>
+              )}
+
+              <div
+                ref={(el) => {
+                  frameCardRefs.current[fr.id] = el;
+                }}
+                onClick={() => {
+                  if (!dragState) onSelectFrame(idx);
+                }}
+                className={`relative group shrink-0 w-16 h-16 rounded-2xl border-2 flex items-center justify-center p-1.5 transition-all select-none ${
+                  isDraggedSource
+                    ? 'opacity-35 scale-95 border-dashed border-violet-400 bg-violet-50/40 cursor-grabbing'
+                    : isActive
+                    ? 'border-violet-600 bg-violet-50/70 shadow-sm ring-2 ring-violet-500/20 scale-[1.02] cursor-pointer'
+                    : 'border-slate-200 bg-slate-50 hover:border-slate-300 hover:bg-white cursor-pointer'
+                } ${shiftRight ? 'translate-x-1' : shiftLeft ? '-translate-x-1' : ''}`}
+                title={`Frame ${idx + 1} (${fr.vectorPaths?.length || 0} tracés)`}
+              >
+                {renderFrameThumbnailSvg(fr)}
+
+                {/* Poignée dédiée au réordonnancement par glisser-déposer (desktop & tablette) */}
                 {frames.length > 1 && (
                   <button
                     type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDeleteFrame(idx);
-                    }}
-                    className="w-4.5 h-4.5 rounded-full bg-rose-600 text-white flex items-center justify-center shadow-xs cursor-pointer hover:bg-rose-700"
-                    title="Supprimer cette frame"
+                    onPointerDown={(e) => handleStartFrameDrag(e, idx, fr.id)}
+                    onClick={(e) => e.stopPropagation()}
+                    className={`absolute top-1 left-1 w-5 h-5 rounded-md flex items-center justify-center touch-none transition-all z-10 ${
+                      isDraggedSource
+                        ? 'bg-violet-600 text-white cursor-grabbing'
+                        : 'bg-white/90 hover:bg-violet-600 text-slate-400 hover:text-white border border-slate-200/80 shadow-2xs cursor-grab opacity-80 group-hover:opacity-100'
+                    }`}
+                    title="Glisser pour déplacer cette frame dans la timeline"
+                    aria-label={`Déplacer la frame ${idx + 1}`}
                   >
-                    <Trash2 className="w-2.5 h-2.5" />
+                    <GripVertical className="w-3 h-3" />
                   </button>
                 )}
+
+                <span
+                  className={`absolute bottom-1 left-1 text-[9px] font-mono font-black px-1.5 py-0.2 rounded-md ${
+                    isActive ? 'bg-violet-600 text-white' : 'bg-slate-200/90 text-slate-700'
+                  }`}
+                >
+                  F{idx + 1}
+                </span>
+
+                {/* Actions rapides sur la frame au survol (masquées pendant un drag) */}
+                {!dragState && (
+                  <div className="absolute -top-1.5 -right-1.5 hidden group-hover:flex items-center gap-0.5 z-10">
+                    {idx > 0 && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onMoveFrame(idx, -1);
+                        }}
+                        className="w-4.5 h-4.5 rounded-full bg-white border border-slate-300 text-slate-700 flex items-center justify-center shadow-xs cursor-pointer hover:bg-slate-100"
+                        title="Déplacer avant"
+                      >
+                        <ChevronLeft className="w-2.5 h-2.5" />
+                      </button>
+                    )}
+                    {idx < frames.length - 1 && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onMoveFrame(idx, 1);
+                        }}
+                        className="w-4.5 h-4.5 rounded-full bg-white border border-slate-300 text-slate-700 flex items-center justify-center shadow-xs cursor-pointer hover:bg-slate-100"
+                        title="Déplacer après"
+                      >
+                        <ChevronRight className="w-2.5 h-2.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDuplicateFrame(idx);
+                      }}
+                      className="w-4.5 h-4.5 rounded-full bg-violet-600 text-white flex items-center justify-center shadow-xs cursor-pointer hover:bg-violet-700"
+                      title="Dupliquer cette frame"
+                    >
+                      <Copy className="w-2.5 h-2.5" />
+                    </button>
+                    {frames.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteFrame(idx);
+                        }}
+                        className="w-4.5 h-4.5 rounded-full bg-rose-600 text-white flex items-center justify-center shadow-xs cursor-pointer hover:bg-rose-700"
+                        title="Supprimer cette frame"
+                      >
+                        <Trash2 className="w-2.5 h-2.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
-            </div>
+            </React.Fragment>
           );
         })}
+
+        {/* Barre d'insertion visuelle en fin de pellicule */}
+        {hasValidDropTarget && dragState?.insertIdx === frames.length && (
+          <div
+            aria-hidden="true"
+            className="relative shrink-0 w-1.5 h-16 rounded-full bg-violet-600 shadow-[0_0_12px_rgba(124,58,237,0.75)] flex flex-col items-center justify-between -mx-0.5 transition-all"
+          >
+            <span className="w-2.5 h-2.5 rounded-full bg-violet-600 border-2 border-white -mt-1 shadow-xs" />
+            <span className="w-2.5 h-2.5 rounded-full bg-violet-600 border-2 border-white -mb-1 shadow-xs" />
+          </div>
+        )}
 
         {/* Raccourci inline fin de pellicule */}
         <button
@@ -329,6 +547,25 @@ export function FlipbookTimelineDock({
           <span className="text-[9px] font-bold">Frame</span>
         </button>
       </div>
+
+      {/* Fantôme flottant suivant le pointeur/doigt pendant le glisser-déposer */}
+      {dragState && draggedFrame && typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            aria-hidden="true"
+            className="fixed pointer-events-none z-[10100] w-16 h-16 rounded-2xl border-2 border-violet-600 bg-white/95 shadow-2xl ring-4 ring-violet-500/25 flex items-center justify-center p-1.5 scale-105"
+            style={{
+              left: dragState.pointerX - dragState.offsetX - 32,
+              top: dragState.pointerY - dragState.offsetY - 32,
+            }}
+          >
+            {renderFrameThumbnailSvg(draggedFrame)}
+            <span className="absolute bottom-1 left-1 text-[9px] font-mono font-black px-1.5 py-0.2 rounded-md bg-violet-600 text-white">
+              F{dragState.fromIdx + 1}
+            </span>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

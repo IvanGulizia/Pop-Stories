@@ -12,7 +12,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { FlipbookPreviewModal } from './timeline/FlipbookPreviewModal';
-import { FlipbookTimelineDock } from './timeline/FlipbookTimelineDock';
+import { FlipbookTimelineDock, reorderFramesWithActiveIndex } from './timeline/FlipbookTimelineDock';
 import {
   DrawingCanvas,
   OnionStateOption,
@@ -338,14 +338,17 @@ export function FullScreenDrawingModal({
   const handleMoveFrame = (idx: number, dir: -1 | 1) => {
     const target = idx + dir;
     if (target < 0 || target >= frames.length) return;
+    handleReorderFrame(idx, target);
+  };
+
+  const handleReorderFrame = (fromIdx: number, toIdx: number) => {
+    if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= frames.length || toIdx >= frames.length) {
+      return;
+    }
     setIsPlayingPreview(false);
-    setFrames((prev) => {
-      const copy = [...prev];
-      const [item] = copy.splice(idx, 1);
-      copy.splice(target, 0, item);
-      return copy;
-    });
-    setActiveFrameIndex(target);
+    const result = reorderFramesWithActiveIndex(frames, fromIdx, toIdx, safeActiveIdx);
+    setFrames(result.frames);
+    setActiveFrameIndex(result.activeIndex);
   };
 
   const handleSaveClick = () => {
@@ -610,6 +613,7 @@ export function FullScreenDrawingModal({
             onDuplicateFrame={handleDuplicateFrame}
             onAddEmptyFrame={handleAddEmptyFrame}
             onMoveFrame={handleMoveFrame}
+            onReorderFrame={handleReorderFrame}
             onDeleteFrame={handleDeleteFrame}
           />
         )}
