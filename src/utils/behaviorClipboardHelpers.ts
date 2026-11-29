@@ -19,6 +19,7 @@ export interface CopiedBehaviorPayload {
 
 const TOP_LEVEL_STATE_KEYS = [
   'worldPinPullingStateId',
+  'worldPinReturnStateId',
   'worldPinBrokenStateId',
   'hurtStateId',
   'recoverStateId',
@@ -26,6 +27,7 @@ const TOP_LEVEL_STATE_KEYS = [
   'approachingStateId',
   'snappedStateId',
   'pullingStateId',
+  'pullReturnStateId',
   'unsnappedStateId',
   'triggerStateOnCompleteId',
 ] as const;

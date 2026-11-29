@@ -1685,6 +1685,15 @@ export function FleeBehaviorControls({
         summaryBadge={`${b.fleeRadius ?? 220}px • ${b.speed ?? 160}px/s`}
         persistKey={entityId ? `${entityId}:${b.id}:flee_threat` : undefined}
         defaultOpen={true}
+        ruleShortcuts={
+          <BehaviorRuleShortcutButton
+            entityId={entityId}
+            triggerType="proximity"
+            triggerPhase="proximity_enter"
+            proximityDistance={b.fleeRadius ?? 220}
+            label="Menace proche"
+          />
+        }
       >
       {/* Ligne 1: Menace à fuir */}
       <div className="p-2 bg-white rounded-xl border border-slate-200 flex items-center justify-between gap-2">

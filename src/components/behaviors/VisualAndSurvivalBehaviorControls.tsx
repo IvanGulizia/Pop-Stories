@@ -751,6 +751,14 @@ export function HealthBehaviorControls({
         persistKey={entityId ? `${entityId}:${b.id}:health_death` : undefined}
         defaultOpen={true}
         tone="rose"
+        ruleShortcuts={
+          <BehaviorRuleShortcutButton
+            entityId={entityId}
+            triggerType="state_change"
+            triggerPhase="state_enter"
+            label="Changement d'état PV"
+          />
+        }
       >
       <div className="p-2 bg-white rounded-xl border border-slate-200 flex items-center justify-between gap-2">
         <div className="min-w-0 flex-1">

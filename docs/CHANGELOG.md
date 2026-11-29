@@ -1,3 +1,14 @@
+## [Phase 10.51 — Ancrage Unity `t=0`, Sous-zones `%` Traversée, Retour Pull Sans Rupture & Raccourcis RuleBook] - 2026-11-29
+### Ajouté & Amélioré
+- **Auto-Key / Keyframe `t = 0` automatique façon Unity (`advancedTimelineSolver.ts`, `FullScreenDrawingModal.tsx`)** :
+  - L'ajout d'une première keyframe à `t > 0` sur une piste vide (gizmo, Auto-Key, `+ Keyframe`, collage, morph redraw) crée automatiquement en une action atomique une clé d'origine à `t = 0` préservant les paramètres de base non modifiés du calque (`originBasePose`).
+- **Sous-zones `%` sur colliders Sujet & Cible en mode `collision_traverse` (`drivenAnimationSolver.ts`, `matterPhysicsEngine.ts`, `DrivenAnimationBehaviorControls.tsx`, `SceneGizmoOverlay.tsx`, `Scene.tsx`)** :
+  - Ajout de `traverseSelfStartPct/EndPct` et `traverseTargetStartPct/EndPct` (`0..100 %`) avec curseurs, saisies numériques, présets rapides, aperçu SVG émeraude/ambre et poignées de bord draggables directement sur la scène en Mode Édition.
+- **État explicite « Retour à la normale (relâché) » (`snapSolver.ts`, `matterPhysicsEngine.ts`, `SnapBehaviorControls.tsx`, `PhysicsAndCoreBehaviorControls.tsx`, `behaviorClipboardHelpers.ts`)** :
+  - Ajout de `pullReturnStateId` (Objet aimanté & Réceptacle) et `worldPinReturnStateId` (Épingle au monde) avec maintien coordonné vis-à-vis de `InteractivePuppet` et `Locomotion` lors d'un relâchement sans rupture.
+- **Raccourcis RuleBook étendus à tous les composants pertinents (`ruleLinkHelpers.ts`, `RuleBook.tsx`, `BehaviorRuleShortcutButton.tsx`, `HitboxColliderCard.tsx` & panneaux comportements)** :
+  - Couverture complète sur `KeyboardControl`, `Draggable`, `Slider`, `RotateDrag`, `Flee`, `DrivenAnimation`, `AutoDestroy`, `Health` et `HitboxColliderCard`, avec reconnaissance des règles globales (`keyboard`, `timer`, `variable`) ciblant l'entité via leurs actions.
+
 ## [Phase 10.50 — Morphing Vectoriel de Traits sur Timeline Avancée (façon Prosopopus)] - 2026-11-29
 ### Ajouté
 - **Moteur d'interpolation vectorielle (`strokeMorphSolver.ts`, `types/index.ts`, `advancedTimelineSolver.ts`, `LayeredSvgPaths.tsx`)** :

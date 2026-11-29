@@ -913,7 +913,9 @@ export function upsertLayerKeyframe(params: {
   timeSec: number;
   patch: Partial<LayerKeyframe>;
   basePose?: EvaluatedLayerPose;
+  originBasePose?: EvaluatedLayerPose;
   baseLayerPaths?: VectorPath[];
+  seedStartKeyframe?: boolean;
 }): { nextTimeline: StateAdvancedTimeline; keyframeId: string } {
   const norm = normalizeAdvancedTimeline(params.timeline);
   const clampedTime = Math.max(
@@ -930,32 +932,32 @@ export function upsertLayerKeyframe(params: {
     tracks.push(targetTrack);
   }
 
-  // Si on crée une première clé de forme à t > 0 sur une piste vide ou sans clé antérieure,
-  // ancrer automatiquement la forme de base à t = 0 pour obtenir un morphing immédiat.
+  // Comportement type Unity : si on ajoute une première clé à t > 0 sur une piste sans clé antérieure,
+  // créer automatiquement une clé d'origine à t = 0 conservant les paramètres de base du calque.
   if (
-    params.patch.morphPaths &&
-    params.patch.morphPaths.length > 0 &&
+    params.seedStartKeyframe !== false &&
     clampedTime > KEYFRAME_TIME_SNAP_TOLERANCE_SEC &&
-    !targetTrack.keyframes.some((k) => k.timeSec < clampedTime - KEYFRAME_TIME_SNAP_TOLERANCE_SEC) &&
-    params.baseLayerPaths &&
-    params.baseLayerPaths.length > 0
+    !targetTrack.keyframes.some((k) => k.timeSec < clampedTime - KEYFRAME_TIME_SNAP_TOLERANCE_SEC)
   ) {
-    const base = params.basePose;
+    const origin = params.originBasePose || params.basePose;
+    const shouldSeedMorph =
+      Boolean(params.patch.morphPaths && params.patch.morphPaths.length > 0) &&
+      Boolean(params.baseLayerPaths && params.baseLayerPaths.length > 0);
     targetTrack.keyframes.push(
       createDefaultLayerKeyframe(0, {
-        x: base?.x ?? 0,
-        y: base?.y ?? 0,
-        rotation: base?.rotation ?? 0,
-        scaleX: base?.scaleX ?? 1,
-        scaleY: base?.scaleY ?? 1,
-        pivot: base?.pivot ? { ...base.pivot } : { x: 0.5, y: 0.5 },
-        opacity: base?.opacity ?? 1,
-        overrideStrokeColor: base?.overrideStrokeColor ?? false,
-        strokeColor: base?.strokeColor,
-        overrideFillColor: base?.overrideFillColor ?? false,
-        fillColor: base?.fillColor,
-        strokeWidthScale: base?.strokeWidthScale ?? 1,
-        morphPaths: params.baseLayerPaths,
+        x: origin?.x ?? 0,
+        y: origin?.y ?? 0,
+        rotation: origin?.rotation ?? 0,
+        scaleX: origin?.scaleX ?? 1,
+        scaleY: origin?.scaleY ?? 1,
+        pivot: origin?.pivot ? { ...origin.pivot } : { x: 0.5, y: 0.5 },
+        opacity: origin?.opacity ?? 1,
+        overrideStrokeColor: origin?.overrideStrokeColor ?? false,
+        strokeColor: origin?.strokeColor,
+        overrideFillColor: origin?.overrideFillColor ?? false,
+        fillColor: origin?.fillColor,
+        strokeWidthScale: origin?.strokeWidthScale ?? 1,
+        ...(shouldSeedMorph ? { morphPaths: params.baseLayerPaths } : {}),
       })
     );
   }

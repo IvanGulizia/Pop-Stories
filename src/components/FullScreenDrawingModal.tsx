@@ -528,6 +528,33 @@ export function FullScreenDrawingModal({
     setAnimationMode(nextMode);
   };
 
+  const resolveOriginLayerBasePose = useCallback(
+    (layerId: string): EvaluatedLayerPose => {
+      const baseFrame = framesRef.current[0] || activeFrame;
+      const baseLayers = baseFrame?.drawingLayers || activeLayersList;
+      const layer = baseLayers.find((l) => l.id === layerId);
+      const defaultPivot = resolveDefaultLayerPivot(
+        baseFrame?.vectorPaths,
+        layerId,
+        baseLayers
+      );
+      return {
+        x: 0,
+        y: 0,
+        rotation: 0,
+        scaleX: 1,
+        scaleY: 1,
+        pivot: defaultPivot,
+        opacity: layer?.opacity ?? 1,
+        overrideStrokeColor: false,
+        overrideFillColor: false,
+        strokeWidthScale: 1,
+        hasKeyframes: false,
+      };
+    },
+    [activeFrame, activeLayersList]
+  );
+
   const handleLayerPoseChange = (
     layerId: string,
     patch: Partial<LayerKeyframe>,
@@ -566,6 +593,7 @@ export function FullScreenDrawingModal({
         timeSec: playheadTimeSec,
         patch: mergedPatch,
         basePose: currentPose,
+        originBasePose: resolveOriginLayerBasePose(layerId),
       });
       commitAdvancedTimeline(nextTimeline, true);
     } else {
@@ -589,6 +617,7 @@ export function FullScreenDrawingModal({
       timeSec,
       patch: draftPatch,
       basePose: currentPose,
+      originBasePose: resolveOriginLayerBasePose(layerId),
     });
     commitAdvancedTimeline(nextTimeline, true);
   };
@@ -666,6 +695,7 @@ export function FullScreenDrawingModal({
       layerId,
       timeSec,
       patch,
+      originBasePose: resolveOriginLayerBasePose(layerId),
     });
     commitAdvancedTimeline(nextTimeline, true);
   };
@@ -713,6 +743,7 @@ export function FullScreenDrawingModal({
           timeSec,
           patch: { morphPaths: nextMorphPaths },
           basePose: currentPose,
+          originBasePose: resolveOriginLayerBasePose(layerId),
           baseLayerPaths,
         });
         commitAdvancedTimeline(nextTimeline, true);
@@ -725,7 +756,7 @@ export function FullScreenDrawingModal({
         commitAdvancedTimeline(nextTimeline, true);
       }
     },
-    [activeFrame, activeLayersList, evaluatedAdvancedPoses, commitAdvancedTimeline]
+    [activeFrame, activeLayersList, evaluatedAdvancedPoses, commitAdvancedTimeline, resolveOriginLayerBasePose]
   );
 
   const handleStartMorphRedrawFromTimeline = useCallback((layerId: string, timeSec: number) => {

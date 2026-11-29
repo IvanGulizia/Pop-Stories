@@ -1,4 +1,5 @@
 import React from 'react';
+import { Sliders } from 'lucide-react';
 import { EMPTY_RECORD, useSceneStore } from '../../store/useSceneStore';
 import {
   SliderBehaviorConfig,
@@ -8,13 +9,17 @@ import {
   SliderStepMode,
 } from '../../types';
 import { EditableNumericValue } from '../shared/EditableNumericValue';
+import { BehaviorSubSection } from './BehaviorSubSection';
+import { BehaviorRuleShortcutButton } from './BehaviorRuleShortcutButton';
 
 export function SliderBehaviorControls({
   b,
   update,
+  entityId,
 }: {
   b: SliderBehaviorConfig;
   update: (partial: Partial<SliderBehaviorConfig>) => void;
+  entityId?: string;
 }) {
   const initialGameVariables = useSceneStore((s) => s.initialGameVariables || EMPTY_RECORD);
   const variableNames = Array.from(new Set(['score', ...Object.keys(initialGameVariables)])).sort();
@@ -498,8 +503,31 @@ export function SliderBehaviorControls({
       </div>
 
       {/* E. Variables de sortie */}
-      <div className="p-2 bg-white rounded-xl border border-slate-200 space-y-2">
-        <span className="font-bold text-slate-700 text-xs block">E. Variables de sortie (Règles)</span>
+      <BehaviorSubSection
+        title="E. Variables de sortie (Règles)"
+        subtitle="Variable liée et événements glissière"
+        icon={<Sliders className="w-3.5 h-3.5 text-sky-600" />}
+        summaryBadge={b.outputVariableX || b.outputVariableY || b.outputStepVariable || undefined}
+        persistKey={entityId ? `${entityId}:${b.id}:slider_vars` : undefined}
+        defaultOpen={true}
+        ruleShortcuts={
+          <>
+            <BehaviorRuleShortcutButton
+              entityId={entityId}
+              triggerType="variable"
+              variableName={b.outputVariableX || b.outputVariableY || b.outputStepVariable}
+              label="Variable Glissière"
+            />
+            <BehaviorRuleShortcutButton
+              entityId={entityId}
+              triggerType="drag"
+              triggerPhase="drag_release"
+              label="Relâchement"
+              compact
+            />
+          </>
+        }
+      >
         <datalist id="slider-vars-list">
           {variableNames.map((v) => (
             <option key={v} value={v} />
@@ -572,7 +600,7 @@ export function SliderBehaviorControls({
             />
           </div>
         </div>
-      </div>
+      </BehaviorSubSection>
 
       {/* Affichage rail en Play */}
       <div className="flex items-center justify-between p-2 bg-white rounded-xl border border-slate-200">

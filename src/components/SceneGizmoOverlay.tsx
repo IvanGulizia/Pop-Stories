@@ -41,6 +41,11 @@ import {
 import { resolveEffectiveParentOffset } from '../store/parentingHelpers';
 import { computeRelativeParticleOrigin } from '../utils/particleSystem';
 import { getSnapAnchorWorldPoint, matchesSnapFilter } from '../utils/physics/snapSolver';
+import {
+  normalizeTraverseRangePct,
+  resolveTraverseSliceAxis,
+  sliceTraverseColliderBox,
+} from '../utils/physics/drivenAnimationSolver';
 
 interface SceneGizmoOverlayProps {
   mousePosRef: React.MutableRefObject<{ x: number; y: number } | null>;
@@ -2573,12 +2578,69 @@ export function SceneGizmoOverlay({ mousePosRef }: SceneGizmoOverlayProps) {
 
           const center = getEntityCenter(entity);
           const rtLink = runtimeDebug?.drivenAnimLinks?.[entity.id];
+
+          let resolvedTargetEnt: Entity | null = null;
+          if (driven.targetType === 'entity' && driven.targetEntityId && entities[driven.targetEntityId]) {
+            resolvedTargetEnt = entities[driven.targetEntityId];
+          } else if (driven.targetType === 'nearest_type' && driven.targetEntityType) {
+            let bestDist = Infinity;
+            for (const cand of allEntities) {
+              if (cand.id === entity.id || cand.type !== driven.targetEntityType) continue;
+              const cc = getEntityCenter(cand);
+              const d = Math.hypot(cc.x - center.x, cc.y - center.y);
+              if (d < bestDist) {
+                bestDist = d;
+                resolvedTargetEnt = cand;
+              }
+            }
+          } else if (driven.targetType === 'nearest_tag' && driven.targetTag) {
+            const cleanTag = driven.targetTag.trim().replace(/^#/, '').toLowerCase();
+            if (cleanTag) {
+              let bestDist = Infinity;
+              for (const cand of allEntities) {
+                if (cand.id === entity.id) continue;
+                const hasTag = (cand.tags || []).some((t) => t.trim().toLowerCase() === cleanTag);
+                if (!hasTag) continue;
+                const cc = getEntityCenter(cand);
+                const d = Math.hypot(cc.x - center.x, cc.y - center.y);
+                if (d < bestDist) {
+                  bestDist = d;
+                  resolvedTargetEnt = cand;
+                }
+              }
+            }
+          }
+
           let targetPt: Position | null = rtLink?.targetPoint || null;
-          if (!targetPt && driven.targetType === 'entity' && driven.targetEntityId && entities[driven.targetEntityId]) {
-            targetPt = getEntityCenter(entities[driven.targetEntityId]);
+          if (!targetPt && resolvedTargetEnt) {
+            targetPt = getEntityCenter(resolvedTargetEnt);
           } else if (!targetPt && driven.targetType === 'mouse' && liveMousePos) {
             targetPt = liveMousePos;
           }
+
+          const isTraverse = driven.sourceType === 'collision_traverse';
+          const bSelf = isTraverse ? getEntityWorldColliderBounds(entity) : null;
+          const bTarget = isTraverse && resolvedTargetEnt ? getEntityWorldColliderBounds(resolvedTargetEnt) : null;
+          const sliceAxis =
+            isTraverse && bSelf
+              ? resolveTraverseSliceAxis(driven.traverseAxis || 'auto', bSelf, bTarget || bSelf)
+              : 'left_to_right';
+          const selfRange = normalizeTraverseRangePct(
+            driven.traverseSelfStartPct,
+            driven.traverseSelfEndPct
+          );
+          const targetRange = normalizeTraverseRangePct(
+            driven.traverseTargetStartPct,
+            driven.traverseTargetEndPct
+          );
+          const selfSlice =
+            bSelf && isTraverse
+              ? sliceTraverseColliderBox(bSelf, selfRange.startPct, selfRange.endPct, sliceAxis)
+              : null;
+          const targetSlice =
+            bTarget && isTraverse
+              ? sliceTraverseColliderBox(bTarget, targetRange.startPct, targetRange.endPct, sliceAxis)
+              : null;
 
           const frameCount = currentState?.frames?.length ?? 0;
           const pct = rtLink ? Math.round(rtLink.progress * 100) : 0;
@@ -2595,8 +2657,133 @@ export function SceneGizmoOverlay({ mousePosRef }: SceneGizmoOverlayProps) {
             curvePath = `M ${targetPt.x} ${targetPt.y} Q ${mx} ${my} ${center.x} ${center.y}`;
           }
 
+          const renderTraverseSliceZone = (
+            fullBox: { x: number; y: number; width: number; height: number },
+            sliceBox: { x: number; y: number; width: number; height: number },
+            range: { startPct: number; endPct: number; isCustom: boolean },
+            strokeColor: string,
+            edgeColor: string,
+            fillRgba: string,
+            labelPrefix: string
+          ) => {
+            const isVerticalSlice = sliceAxis === 'top_to_bottom' || sliceAxis === 'bottom_to_top';
+            return (
+              <g>
+                {range.isCustom && (
+                  <rect
+                    x={fullBox.x}
+                    y={fullBox.y}
+                    width={Math.max(1, fullBox.width)}
+                    height={Math.max(1, fullBox.height)}
+                    fill="none"
+                    stroke={strokeColor}
+                    strokeWidth="1"
+                    strokeDasharray="3 3"
+                    strokeOpacity={0.45}
+                  />
+                )}
+                <rect
+                  x={sliceBox.x}
+                  y={sliceBox.y}
+                  width={Math.max(1, sliceBox.width)}
+                  height={Math.max(1, sliceBox.height)}
+                  fill={fillRgba}
+                  stroke={strokeColor}
+                  strokeWidth="1.8"
+                  rx={2}
+                />
+                {isVerticalSlice ? (
+                  <>
+                    <line
+                      x1={sliceBox.x}
+                      y1={sliceBox.y}
+                      x2={sliceBox.x + sliceBox.width}
+                      y2={sliceBox.y}
+                      stroke={edgeColor}
+                      strokeWidth="2.5"
+                    />
+                    <line
+                      x1={sliceBox.x}
+                      y1={sliceBox.y + sliceBox.height}
+                      x2={sliceBox.x + sliceBox.width}
+                      y2={sliceBox.y + sliceBox.height}
+                      stroke={edgeColor}
+                      strokeWidth="2.5"
+                    />
+                  </>
+                ) : (
+                  <>
+                    <line
+                      x1={sliceBox.x}
+                      y1={sliceBox.y}
+                      x2={sliceBox.x}
+                      y2={sliceBox.y + sliceBox.height}
+                      stroke={edgeColor}
+                      strokeWidth="2.5"
+                    />
+                    <line
+                      x1={sliceBox.x + sliceBox.width}
+                      y1={sliceBox.y}
+                      x2={sliceBox.x + sliceBox.width}
+                      y2={sliceBox.y + sliceBox.height}
+                      stroke={edgeColor}
+                      strokeWidth="2.5"
+                    />
+                  </>
+                )}
+                {(range.isCustom || selectedEntityId === entity.id) && (
+                  <g transform={`translate(${fullBox.x + fullBox.width / 2}, ${fullBox.y + fullBox.height + 12})`}>
+                    <rect
+                      x={-36}
+                      y={-8}
+                      width={72}
+                      height={11}
+                      rx={3}
+                      fill={edgeColor}
+                      fillOpacity={0.9}
+                    />
+                    <text
+                      x={0}
+                      y={0}
+                      textAnchor="middle"
+                      fill="#ffffff"
+                      fontSize="7.5"
+                      fontFamily="monospace"
+                      fontWeight="700"
+                    >
+                      {`${labelPrefix} ${range.startPct}–${range.endPct}%`}
+                    </text>
+                  </g>
+                )}
+              </g>
+            );
+          };
+
           return (
             <g key={`gizmo-driven-${entity.id}`}>
+              {selfSlice &&
+                bSelf &&
+                renderTraverseSliceZone(
+                  bSelf,
+                  selfSlice,
+                  selfRange,
+                  '#10b981',
+                  '#047857',
+                  'rgba(16, 185, 129, 0.14)',
+                  'Sujet'
+                )}
+              {targetSlice &&
+                bTarget &&
+                renderTraverseSliceZone(
+                  bTarget,
+                  targetSlice,
+                  targetRange,
+                  '#f59e0b',
+                  '#b45309',
+                  'rgba(245, 158, 11, 0.14)',
+                  'Cible'
+                )}
+
               {driven.sourceType === 'proximity' && (
                 <>
                   <circle

@@ -134,6 +134,7 @@ export interface PhysicsBehaviorConfig extends BaseBehaviorConfig {
   worldPinBreakable?: boolean;      // Cassable par traction/drag (défaut true)
   worldPinBreakDistance?: number;   // Distance d'étirement avant rupture en px (défaut 60)
   worldPinPullingStateId?: StateId; // État déclenché pendant la traction / résistance
+  worldPinReturnStateId?: StateId;  // État déclenché au relâchement sans casser (retour à la normale)
   worldPinBrokenStateId?: StateId;  // État déclenché automatiquement lors de l'arrachement
 }
 
@@ -778,6 +779,7 @@ export interface SnapBehaviorConfig extends BaseBehaviorConfig {
   reSnapCooldownSec?: number;           // s avant ré-aimantation après détachement (défaut 0.35)
   snappedStateId?: StateId;
   pullingStateId?: StateId;             // État déclenché pendant la traction / résistance avant arrachement
+  pullReturnStateId?: StateId;          // État déclenché au relâchement sans arrachement (retour à la normale)
   unsnappedStateId?: StateId;
 }
 
@@ -824,6 +826,10 @@ export interface DrivenAnimationBehaviorConfig extends BaseBehaviorConfig {
   collisionHoldRatePerSec?: number;
   collisionIgnoreSensors?: boolean;
   traverseAxis?: DrivenAnimationTraverseAxis;
+  traverseSelfStartPct?: number;   // 0..100, défaut 0 (bord début zone sujet)
+  traverseSelfEndPct?: number;     // 0..100, défaut 100 (bord fin zone sujet)
+  traverseTargetStartPct?: number; // 0..100, défaut 0 (bord début zone cible)
+  traverseTargetEndPct?: number;   // 0..100, défaut 100 (bord fin zone cible)
   collisionTravelDistancePx?: number;
   syncColliderToFrame?: boolean;
   variableName?: string;

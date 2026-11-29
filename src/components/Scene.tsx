@@ -1,7 +1,13 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { MotionConfig } from 'motion/react';
 import { useSceneStore, EMPTY_LIST, EMPTY_RECORD } from '../store/useSceneStore';
-import { RotateDragBehaviorConfig, SliderBehaviorConfig, SnapBehaviorConfig, VectorPath } from '../types';
+import {
+  DrivenAnimationBehaviorConfig,
+  RotateDragBehaviorConfig,
+  SliderBehaviorConfig,
+  SnapBehaviorConfig,
+  VectorPath,
+} from '../types';
 import { Apple } from './Apple';
 import { Plant } from './Plant';
 import { CustomShape } from './CustomShape';
@@ -64,6 +70,11 @@ import { getSliderTrackGeometry } from '../utils/physics/sliderSolver';
 import { getRotateDragBounds } from '../utils/physics/rotateDragSolver';
 import { getSnapAnchorWorldPoint, matchesSnapFilter } from '../utils/physics/snapSolver';
 import { getPivotWorldPosition, resolveEffectivePivot } from '../utils/physics/pivotHelpers';
+import { getEntityWorldColliderBounds } from '../utils/collider';
+import {
+  normalizeTraverseRangePct,
+  resolveTraverseSliceAxis,
+} from '../utils/physics/drivenAnimationSolver';
 import { applyBucketFill } from '../utils/floodFill';
 import {
   generateRoundedRectPath,
@@ -270,6 +281,7 @@ export function Scene({ onOpenCreateModal }: SceneProps) {
   const [isDraggingJointPin, setIsDraggingJointPin] = useState(false);
   const [snapPickHoverPt, setSnapPickHoverPt] = useState<{ x: number; y: number } | null>(null);
   const [draggingSnapPinRole, setDraggingSnapPinRole] = useState<'source' | 'target' | null>(null);
+  const [draggingTraverseHandle, setDraggingTraverseHandle] = useState<string | null>(null);
   const setSceneBounds = useSceneStore((state) => state.setSceneBounds);
   const setEditSceneBounds = useSceneStore((state) => state.setEditSceneBounds);
 
@@ -1762,6 +1774,230 @@ export function Scene({ onOpenCreateModal }: SceneProps) {
                   <span className={`w-4 h-4 rounded-full ${h.colorCls} border-2 border-white shadow-md flex items-center justify-center`}>
                     <span className="w-1.5 h-1.5 rounded-full bg-white" />
                   </span>
+                </div>
+              ));
+            })()}
+
+            {/* 7.6 POIGNÉES INTERACTIVES DES SOUS-ZONES % TRAVERSÉE COLLIDER (MODE ÉDITION) */}
+            {!isPlayMode && !spawnCanvasPick && !jointCanvasPick && !snapPinCanvasPick && !selectedLayerId && selectedEntityId && (() => {
+              const selEnt = entities[selectedEntityId];
+              if (!selEnt || selEnt.visible === false) return null;
+              const effective = getEffectiveBehaviors(selEnt, selEnt.states[selEnt.currentStateId]);
+              const drivenBeh = effective.find(
+                (b): b is DrivenAnimationBehaviorConfig => b.type === 'driven_animation'
+              );
+              if (!drivenBeh || drivenBeh.sourceType !== 'collision_traverse') return null;
+
+              let targetEnt: typeof selEnt | null = null;
+              const selCx = selEnt.position.x + selEnt.size.width / 2;
+              const selCy = selEnt.position.y + selEnt.size.height / 2;
+              if (drivenBeh.targetType === 'entity' && drivenBeh.targetEntityId && entities[drivenBeh.targetEntityId]) {
+                targetEnt = entities[drivenBeh.targetEntityId];
+              } else if (drivenBeh.targetType === 'nearest_type' && drivenBeh.targetEntityType) {
+                let bestDist = Infinity;
+                for (const cand of Object.values(entities)) {
+                  if (cand.id === selEnt.id || cand.visible === false || cand.type !== drivenBeh.targetEntityType) continue;
+                  const ccx = cand.position.x + cand.size.width / 2;
+                  const ccy = cand.position.y + cand.size.height / 2;
+                  const d = Math.hypot(ccx - selCx, ccy - selCy);
+                  if (d < bestDist) {
+                    bestDist = d;
+                    targetEnt = cand;
+                  }
+                }
+              } else if (drivenBeh.targetType === 'nearest_tag' && drivenBeh.targetTag) {
+                const cleanTag = drivenBeh.targetTag.trim().replace(/^#/, '').toLowerCase();
+                if (cleanTag) {
+                  let bestDist = Infinity;
+                  for (const cand of Object.values(entities)) {
+                    if (cand.id === selEnt.id || cand.visible === false) continue;
+                    const hasTag = (cand.tags || []).some((t) => t.trim().toLowerCase() === cleanTag);
+                    if (!hasTag) continue;
+                    const ccx = cand.position.x + cand.size.width / 2;
+                    const ccy = cand.position.y + cand.size.height / 2;
+                    const d = Math.hypot(ccx - selCx, ccy - selCy);
+                    if (d < bestDist) {
+                      bestDist = d;
+                      targetEnt = cand;
+                    }
+                  }
+                }
+              }
+
+              const bSelf = getEntityWorldColliderBounds(selEnt);
+              const bTarget = targetEnt ? getEntityWorldColliderBounds(targetEnt) : null;
+              const sliceAxis = resolveTraverseSliceAxis(
+                drivenBeh.traverseAxis || 'auto',
+                bSelf,
+                bTarget || bSelf
+              );
+              const isVertical = sliceAxis === 'top_to_bottom' || sliceAxis === 'bottom_to_top';
+
+              const selfRange = normalizeTraverseRangePct(
+                drivenBeh.traverseSelfStartPct,
+                drivenBeh.traverseSelfEndPct
+              );
+              const targetRange = normalizeTraverseRangePct(
+                drivenBeh.traverseTargetStartPct,
+                drivenBeh.traverseTargetEndPct
+              );
+
+              const applyTraversePatch = (patch: Partial<DrivenAnimationBehaviorConfig>) => {
+                const st = useSceneStore.getState();
+                const curEnt = st.entities[selEnt.id];
+                if (!curEnt) return;
+                const curStateId = curEnt.currentStateId;
+                const hasOv = Boolean(
+                  curStateId && curEnt.states[curStateId]?.behaviorOverrides?.[drivenBeh.id]
+                );
+                if (hasOv && curStateId) {
+                  st.updateStateBehaviorOverride(curEnt.id, curStateId, drivenBeh.id, patch);
+                } else {
+                  const nextBehs = (curEnt.behaviors || []).map((b) =>
+                    b.id === drivenBeh.id && b.type === 'driven_animation' ? { ...b, ...patch } : b
+                  );
+                  st.updateEntityBehaviors(curEnt.id, nextBehs);
+                }
+              };
+
+              const handles: Array<{
+                key: string;
+                role: 'self' | 'target';
+                edge: 'start' | 'end';
+                box: { x: number; y: number; width: number; height: number };
+                pct: number;
+                x: number;
+                y: number;
+                colorCls: string;
+                title: string;
+              }> = [];
+
+              const pushPair = (
+                role: 'self' | 'target',
+                box: { x: number; y: number; width: number; height: number },
+                range: { startPct: number; endPct: number },
+                colorCls: string,
+                label: string
+              ) => {
+                const sFrac = range.startPct / 100;
+                const eFrac = range.endPct / 100;
+                handles.push({
+                  key: `${role}-start`,
+                  role,
+                  edge: 'start',
+                  box,
+                  pct: range.startPct,
+                  x: isVertical ? box.x + box.width * 0.32 : box.x + box.width * sFrac,
+                  y: isVertical ? box.y + box.height * sFrac : box.y + box.height * 0.32,
+                  colorCls,
+                  title: `${label} Début : ${range.startPct}% (glisser)`,
+                });
+                handles.push({
+                  key: `${role}-end`,
+                  role,
+                  edge: 'end',
+                  box,
+                  pct: range.endPct,
+                  x: isVertical ? box.x + box.width * 0.68 : box.x + box.width * eFrac,
+                  y: isVertical ? box.y + box.height * eFrac : box.y + box.height * 0.68,
+                  colorCls,
+                  title: `${label} Fin : ${range.endPct}% (glisser)`,
+                });
+              };
+
+              pushPair('self', bSelf, selfRange, 'bg-emerald-600', `Sujet (${selEnt.name})`);
+              if (bTarget && targetEnt) {
+                pushPair('target', bTarget, targetRange, 'bg-amber-500', `Cible (${targetEnt.name})`);
+              }
+
+              return handles.map((h) => (
+                <div
+                  key={`traverse-pct-handle-${h.key}`}
+                  role="button"
+                  tabIndex={-1}
+                  aria-label={h.title}
+                  title={h.title}
+                  onClick={(e) => e.stopPropagation()}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    useSceneStore.getState().pushSceneHistory();
+                    setDraggingTraverseHandle(h.key);
+                    const startTarget = e.currentTarget;
+                    try {
+                      startTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      // Ignore
+                    }
+
+                    const handleMove = (ev: PointerEvent) => {
+                      const pt = computeCanvasPoint(ev.clientX, ev.clientY);
+                      const rawPct = isVertical
+                        ? ((pt.y - h.box.y) / Math.max(1, h.box.height)) * 100
+                        : ((pt.x - h.box.x) / Math.max(1, h.box.width)) * 100;
+                      const st = useSceneStore.getState();
+                      const curEnt = st.entities[selEnt.id];
+                      if (!curEnt) return;
+                      const curBeh = getEffectiveBehaviors(
+                        curEnt,
+                        curEnt.states[curEnt.currentStateId]
+                      ).find((b): b is DrivenAnimationBehaviorConfig => b.id === drivenBeh.id);
+                      const curRange = normalizeTraverseRangePct(
+                        h.role === 'self'
+                          ? curBeh?.traverseSelfStartPct
+                          : curBeh?.traverseTargetStartPct,
+                        h.role === 'self'
+                          ? curBeh?.traverseSelfEndPct
+                          : curBeh?.traverseTargetEndPct
+                      );
+
+                      if (h.edge === 'start') {
+                        const nextStart = Math.max(0, Math.min(curRange.endPct - 1, Math.round(rawPct)));
+                        applyTraversePatch(
+                          h.role === 'self'
+                            ? { traverseSelfStartPct: nextStart }
+                            : { traverseTargetStartPct: nextStart }
+                        );
+                      } else {
+                        const nextEnd = Math.min(100, Math.max(curRange.startPct + 1, Math.round(rawPct)));
+                        applyTraversePatch(
+                          h.role === 'self'
+                            ? { traverseSelfEndPct: nextEnd }
+                            : { traverseTargetEndPct: nextEnd }
+                        );
+                      }
+                    };
+
+                    const handleUp = (ev: PointerEvent) => {
+                      setDraggingTraverseHandle(null);
+                      try {
+                        startTarget.releasePointerCapture(ev.pointerId);
+                      } catch {
+                        // Ignore
+                      }
+                      window.removeEventListener('pointermove', handleMove);
+                      window.removeEventListener('pointerup', handleUp);
+                      window.removeEventListener('pointercancel', handleUp);
+                    };
+
+                    window.addEventListener('pointermove', handleMove);
+                    window.addEventListener('pointerup', handleUp);
+                    window.addEventListener('pointercancel', handleUp);
+                  }}
+                  style={{
+                    left: `${h.x}px`,
+                    top: `${h.y}px`,
+                    touchAction: 'none',
+                  }}
+                  className={`absolute -translate-x-1/2 -translate-y-1/2 z-[49] w-6 h-6 flex items-center justify-center pointer-events-auto ${
+                    isVertical ? 'cursor-ns-resize' : 'cursor-ew-resize'
+                  } ${draggingTraverseHandle === h.key ? 'scale-125' : 'hover:scale-110'} transition-transform`}
+                >
+                  <span
+                    className={`${
+                      isVertical ? 'w-4 h-2' : 'w-2 h-4'
+                    } rounded-full ${h.colorCls} border border-white shadow-md`}
+                  />
                 </div>
               ));
             })()}

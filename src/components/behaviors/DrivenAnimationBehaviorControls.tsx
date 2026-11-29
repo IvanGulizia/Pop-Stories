@@ -15,6 +15,7 @@ import {
 import { EditableNumericValue } from '../shared/EditableNumericValue';
 import { BehaviorSubSection } from './BehaviorSubSection';
 import { BehaviorRuleShortcutButton } from './BehaviorRuleShortcutButton';
+import { normalizeTraverseRangePct } from '../../utils/physics/drivenAnimationSolver';
 
 const SOURCE_OPTIONS: {
   id: DrivenAnimationSourceType;
@@ -115,11 +116,27 @@ export function DrivenAnimationBehaviorControls({
               triggerPhase="enter"
               label="Collision (Anim. Pilotée)"
             />
+          ) : sourceType === 'proximity' ? (
+            <BehaviorRuleShortcutButton
+              entityId={entityId}
+              triggerType="proximity"
+              triggerPhase="proximity_enter"
+              proximityDistance={b.proximityDistanceEnd ?? 50}
+              label="Proximité (Anim. Pilotée)"
+            />
           ) : sourceType === 'variable' ? (
             <BehaviorRuleShortcutButton
               entityId={entityId}
               triggerType="variable"
+              variableName={b.variableName}
               label="Variable (Anim. Pilotée)"
+            />
+          ) : sourceType === 'health' ? (
+            <BehaviorRuleShortcutButton
+              entityId={entityId}
+              triggerType="state_change"
+              triggerPhase="state_enter"
+              label="État PV (Anim. Pilotée)"
             />
           ) : undefined
         }
@@ -461,34 +478,234 @@ export function DrivenAnimationBehaviorControls({
           </div>
         )}
 
-        {sourceType === 'collision_traverse' && (
-          <div className="pt-1.5 border-t border-slate-100 space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold text-slate-600">Sens de traversée</span>
-              <select
-                value={b.traverseAxis || 'auto'}
-                onChange={(e) => update({ traverseAxis: e.target.value as DrivenAnimationTraverseAxis })}
-                className="bg-slate-50 border border-slate-300 rounded-lg px-2 py-1 text-[11px] font-medium text-slate-800 max-w-[175px]"
-              >
-                <option value="auto">Automatique (bord d&apos;entrée)</option>
-                <option value="left_to_right">Gauche → Droite</option>
-                <option value="right_to_left">Droite → Gauche</option>
-                <option value="top_to_bottom">Haut → Bas</option>
-                <option value="bottom_to_top">Bas → Haut</option>
-                <option value="center_inward">Bords → Centre (écrasement)</option>
-              </select>
+        {sourceType === 'collision_traverse' && (() => {
+          const selfRange = normalizeTraverseRangePct(
+            b.traverseSelfStartPct,
+            b.traverseSelfEndPct
+          );
+          const targetRange = normalizeTraverseRangePct(
+            b.traverseTargetStartPct,
+            b.traverseTargetEndPct
+          );
+          const isVerticalAxis =
+            b.traverseAxis === 'top_to_bottom' || b.traverseAxis === 'bottom_to_top';
+          const edgeStartLabel = isVerticalAxis ? 'Haut' : 'Gauche';
+          const edgeEndLabel = isVerticalAxis ? 'Bas' : 'Droite';
+          return (
+            <div className="pt-1.5 border-t border-slate-100 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-600">Sens de traversée</span>
+                <select
+                  value={b.traverseAxis || 'auto'}
+                  onChange={(e) => update({ traverseAxis: e.target.value as DrivenAnimationTraverseAxis })}
+                  className="bg-slate-50 border border-slate-300 rounded-lg px-2 py-1 text-[11px] font-medium text-slate-800 max-w-[175px]"
+                >
+                  <option value="auto">Automatique (bord d&apos;entrée)</option>
+                  <option value="left_to_right">Gauche → Droite</option>
+                  <option value="right_to_left">Droite → Gauche</option>
+                  <option value="top_to_bottom">Haut → Bas</option>
+                  <option value="bottom_to_top">Bas → Haut</option>
+                  <option value="center_inward">Bords → Centre (écrasement)</option>
+                </select>
+              </div>
+
+              {/* Zone % Sujet (cet objet) */}
+              <div className="p-2 rounded-xl bg-emerald-50/50 border border-emerald-200/80 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-emerald-900">
+                    Zone Sujet ({edgeStartLabel} → {edgeEndLabel})
+                  </span>
+                  <span className="text-[10px] font-mono font-bold text-emerald-700 bg-white px-1.5 py-0.5 rounded border border-emerald-200">
+                    {selfRange.startPct}% → {selfRange.endPct}%
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <div className="flex justify-between text-[10px] text-slate-600 mb-0.5">
+                      <span>Début</span>
+                      <EditableNumericValue
+                        value={selfRange.startPct}
+                        unit="%"
+                        precision={0}
+                        onChange={(v) => {
+                          const s = Math.max(0, Math.min(99, Math.round(v)));
+                          update({
+                            traverseSelfStartPct: s,
+                            traverseSelfEndPct: Math.max(s + 1, selfRange.endPct),
+                          });
+                        }}
+                        className="font-mono font-bold text-emerald-700"
+                      />
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="99"
+                      step="1"
+                      value={selfRange.startPct}
+                      onChange={(e) => {
+                        const s = parseInt(e.target.value, 10);
+                        update({
+                          traverseSelfStartPct: s,
+                          traverseSelfEndPct: Math.max(s + 1, selfRange.endPct),
+                        });
+                      }}
+                      className="w-full accent-emerald-600 h-1.5"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[10px] text-slate-600 mb-0.5">
+                      <span>Fin</span>
+                      <EditableNumericValue
+                        value={selfRange.endPct}
+                        unit="%"
+                        precision={0}
+                        onChange={(v) => {
+                          const endVal = Math.max(selfRange.startPct + 1, Math.min(100, Math.round(v)));
+                          update({ traverseSelfEndPct: endVal });
+                        }}
+                        className="font-mono font-bold text-emerald-700"
+                      />
+                    </div>
+                    <input
+                      type="range"
+                      min="1"
+                      max="100"
+                      step="1"
+                      value={selfRange.endPct}
+                      onChange={(e) => {
+                        const endVal = Math.max(selfRange.startPct + 1, parseInt(e.target.value, 10));
+                        update({ traverseSelfEndPct: endVal });
+                      }}
+                      className="w-full accent-emerald-600 h-1.5"
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 pt-0.5">
+                  {[
+                    { label: '0–100%', s: 0, e: 100 },
+                    { label: '0–25%', s: 0, e: 25 },
+                    { label: '25–75%', s: 25, e: 75 },
+                    { label: '75–100%', s: 75, e: 100 },
+                  ].map((p) => (
+                    <button
+                      key={`self-preset-${p.label}`}
+                      type="button"
+                      onClick={() => update({ traverseSelfStartPct: p.s, traverseSelfEndPct: p.e })}
+                      className="px-1.5 py-0.5 rounded bg-white hover:bg-emerald-100 border border-emerald-200 text-[9.5px] font-bold text-emerald-800 cursor-pointer"
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Zone % Cible */}
+              <div className="p-2 rounded-xl bg-amber-50/50 border border-amber-200/80 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-amber-900">
+                    Zone Cible ({edgeStartLabel} → {edgeEndLabel})
+                  </span>
+                  <span className="text-[10px] font-mono font-bold text-amber-700 bg-white px-1.5 py-0.5 rounded border border-amber-200">
+                    {targetRange.startPct}% → {targetRange.endPct}%
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <div className="flex justify-between text-[10px] text-slate-600 mb-0.5">
+                      <span>Début</span>
+                      <EditableNumericValue
+                        value={targetRange.startPct}
+                        unit="%"
+                        precision={0}
+                        onChange={(v) => {
+                          const s = Math.max(0, Math.min(99, Math.round(v)));
+                          update({
+                            traverseTargetStartPct: s,
+                            traverseTargetEndPct: Math.max(s + 1, targetRange.endPct),
+                          });
+                        }}
+                        className="font-mono font-bold text-amber-700"
+                      />
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="99"
+                      step="1"
+                      value={targetRange.startPct}
+                      onChange={(e) => {
+                        const s = parseInt(e.target.value, 10);
+                        update({
+                          traverseTargetStartPct: s,
+                          traverseTargetEndPct: Math.max(s + 1, targetRange.endPct),
+                        });
+                      }}
+                      className="w-full accent-amber-600 h-1.5"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[10px] text-slate-600 mb-0.5">
+                      <span>Fin</span>
+                      <EditableNumericValue
+                        value={targetRange.endPct}
+                        unit="%"
+                        precision={0}
+                        onChange={(v) => {
+                          const endVal = Math.max(targetRange.startPct + 1, Math.min(100, Math.round(v)));
+                          update({ traverseTargetEndPct: endVal });
+                        }}
+                        className="font-mono font-bold text-amber-700"
+                      />
+                    </div>
+                    <input
+                      type="range"
+                      min="1"
+                      max="100"
+                      step="1"
+                      value={targetRange.endPct}
+                      onChange={(e) => {
+                        const endVal = Math.max(targetRange.startPct + 1, parseInt(e.target.value, 10));
+                        update({ traverseTargetEndPct: endVal });
+                      }}
+                      className="w-full accent-amber-600 h-1.5"
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 pt-0.5">
+                  {[
+                    { label: '0–100%', s: 0, e: 100 },
+                    { label: '0–25%', s: 0, e: 25 },
+                    { label: '25–75%', s: 25, e: 75 },
+                    { label: '75–100%', s: 75, e: 100 },
+                  ].map((p) => (
+                    <button
+                      key={`target-preset-${p.label}`}
+                      type="button"
+                      onClick={() => update({ traverseTargetStartPct: p.s, traverseTargetEndPct: p.e })}
+                      className="px-1.5 py-0.5 rounded bg-white hover:bg-amber-100 border border-amber-200 text-[9.5px] font-bold text-amber-800 cursor-pointer"
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[9.5px] text-amber-900/75 leading-tight">
+                  Ajustable aussi directement sur les bords des colliders dans la scène (mode Édition).
+                </p>
+              </div>
+
+              <label className="flex items-center justify-between text-[11px] text-slate-700 cursor-pointer">
+                <span>Ignorer zones capteurs (Trigger)</span>
+                <input
+                  type="checkbox"
+                  checked={b.collisionIgnoreSensors === true}
+                  onChange={(e) => update({ collisionIgnoreSensors: e.target.checked })}
+                  className="accent-violet-600"
+                />
+              </label>
             </div>
-            <label className="flex items-center justify-between text-[11px] text-slate-700 cursor-pointer">
-              <span>Ignorer zones capteurs (Trigger)</span>
-              <input
-                type="checkbox"
-                checked={b.collisionIgnoreSensors === true}
-                onChange={(e) => update({ collisionIgnoreSensors: e.target.checked })}
-                className="accent-violet-600"
-              />
-            </label>
-          </div>
-        )}
+          );
+        })()}
 
         {sourceType === 'collision_travel' && (
           <div className="pt-1.5 border-t border-slate-100 space-y-1.5">
@@ -872,6 +1089,31 @@ export function DrivenAnimationBehaviorControls({
           b.triggerStateOnCompleteId || b.outputVariableName || b.outputFrameVariableName || b.destroyOnComplete
         )}
         tone="violet"
+        ruleShortcuts={
+          (b.outputVariableName || '').trim() ||
+          (b.outputFrameVariableName || '').trim() ||
+          b.triggerStateOnCompleteId ? (
+            <>
+              {Boolean((b.outputVariableName || '').trim() || (b.outputFrameVariableName || '').trim()) && (
+                <BehaviorRuleShortcutButton
+                  entityId={entityId}
+                  triggerType="variable"
+                  variableName={(b.outputVariableName || b.outputFrameVariableName || '').trim()}
+                  label="Variable sortie"
+                />
+              )}
+              {b.triggerStateOnCompleteId && (
+                <BehaviorRuleShortcutButton
+                  entityId={entityId}
+                  triggerType="state_change"
+                  triggerPhase="state_enter"
+                  label="À 100%"
+                  compact
+                />
+              )}
+            </>
+          ) : undefined
+        }
       >
 
         <div className="bg-white p-1.5 rounded-lg border border-violet-100 space-y-1">

@@ -8,9 +8,13 @@ import {
   applyDrivenCurve,
   applyEndBehavior,
   applyManualAnimationControl,
+  boxesOverlapForTraverse,
   computeMappedRangeProgress,
   createInitialDrivenAnimationRuntime,
+  normalizeTraverseRangePct,
   resolveFrameIndexFromProgress,
+  resolveTraverseSliceAxis,
+  sliceTraverseColliderBox,
   stepDrivenAnimationEntity,
 } from '../utils/physics/drivenAnimationSolver';
 import {
@@ -859,6 +863,117 @@ describe('Driven Animation (Kitty / Draco)', () => {
       });
       expect(sliderRes.effectiveProgress).toBeCloseTo(1);
       expect(sliderRes.frameIndex).toBe(4);
+    });
+
+    it('slices dual collider percentage sub-zones accurately and drives collision_traverse exclusively across those zones', () => {
+      expect(normalizeTraverseRangePct(-10, 150)).toEqual({
+        startPct: 0,
+        endPct: 100,
+        isCustom: false,
+      });
+      expect(normalizeTraverseRangePct(20, 65)).toEqual({
+        startPct: 20,
+        endPct: 65,
+        isCustom: true,
+      });
+
+      const baseBox = { x: 100, y: 200, width: 100, height: 80 };
+      expect(sliceTraverseColliderBox(baseBox, 25, 75, 'left_to_right')).toEqual({
+        x: 125,
+        y: 200,
+        width: 50,
+        height: 80,
+      });
+      expect(sliceTraverseColliderBox(baseBox, 10, 60, 'top_to_bottom')).toEqual({
+        x: 100,
+        y: 208,
+        width: 100,
+        height: 40,
+      });
+      const centerSlice = sliceTraverseColliderBox(baseBox, 20, 80, 'center_inward');
+      expect(centerSlice.x).toBeCloseTo(120, 5);
+      expect(centerSlice.y).toBeCloseTo(216, 5);
+      expect(centerSlice.width).toBeCloseTo(60, 5);
+      expect(centerSlice.height).toBeCloseTo(48, 5);
+      expect(
+        boxesOverlapForTraverse(
+          { x: 100, y: 100, width: 20, height: 20 },
+          { x: 130, y: 100, width: 20, height: 20 },
+          1.5
+        )
+      ).toBe(false);
+
+      // End-to-end physics step: Saw box [310..390] sliced to 25%..75% => [330..370]
+      // Orange width=100 -> collider [x+10..x+90] (80px), sliced 50%..100% => [x+50..x+90] (40px)
+      resetMatterPhysicsRuntime();
+      const saw = makeEntity('saw', {
+        position: { x: 300, y: 200 },
+        size: { width: 100, height: 100 },
+        colliderMode: 'trigger_only',
+        colliderType: 'box',
+      });
+      const orange = makeEntity('orange', {
+        position: { x: 225, y: 210 }, // full collider right edge 315 overlaps saw full 310, BUT orange 50..100% is [275..315] < saw 25..75% [330..370]!
+        size: { width: 100, height: 80 },
+        colliderType: 'box',
+        states: {
+          'state-default': {
+            id: 'state-default',
+            name: 'Orange',
+            color: '#f97316',
+            scale: 1,
+            rotation: 0,
+            frames: makeFrames(5),
+          },
+        },
+        behaviors: [
+          makeDrivenConfig({
+            sourceType: 'collision_traverse',
+            progressionMode: 'reversible',
+            targetType: 'entity',
+            targetEntityId: 'saw',
+            traverseAxis: 'left_to_right',
+            traverseSelfStartPct: 50,
+            traverseSelfEndPct: 100,
+            traverseTargetStartPct: 25,
+            traverseTargetEndPct: 75,
+          }),
+        ],
+      });
+
+      const sawBounds = getEntityWorldColliderBounds(saw);
+      const axis = resolveTraverseSliceAxis('left_to_right', getEntityWorldColliderBounds(orange), sawBounds);
+      expect(axis).toBe('left_to_right');
+
+      // Touching full collider outside configured percentage sub-zones => stays at frame 0
+      const tOutsideSubzone = stepMatterPhysics({
+        entities: { orange: orange, saw },
+        deltaTime: 0.016,
+        canvasBounds: { width: 800, height: 600 },
+      });
+      expect(tOutsideSubzone.updatedTransforms.orange?.runtimeAnimFrameIndex).toBe(0);
+
+      // Center of orange 50..100% slice (x+70) aligns with center of saw 25..75% slice (350) when orange.position.x = 280 -> ~50% (frame 2)
+      const tMidSubzone = stepMatterPhysics({
+        entities: {
+          orange: { ...orange, position: { x: 280, y: 210 } },
+          saw,
+        },
+        deltaTime: 0.016,
+        canvasBounds: { width: 800, height: 600 },
+      });
+      expect(tMidSubzone.updatedTransforms.orange?.runtimeAnimFrameIndex).toBe(2);
+
+      // Right edge of saw subzone (370) reached while orange subzone [x+50..x+90] still overlaps at x=318 -> ~98% (frame 4)
+      const tEndSubzone = stepMatterPhysics({
+        entities: {
+          orange: { ...orange, position: { x: 318, y: 210 } },
+          saw,
+        },
+        deltaTime: 0.016,
+        canvasBounds: { width: 800, height: 600 },
+      });
+      expect(tEndSubzone.updatedTransforms.orange?.runtimeAnimFrameIndex).toBe(4);
     });
   });
 });

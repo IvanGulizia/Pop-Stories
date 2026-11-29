@@ -128,8 +128,21 @@ export function RuleBook() {
         intent.triggerType === 'target_arrived' ||
         intent.triggerType === 'snap';
 
+      let initialStep: 1 | 2 | 3 = 3;
+      let initialActionSubStep: NonNullable<WizardData['actionSubStep']> = 'main';
+      if (intent.triggerType === 'keyboard' && !intent.keyName) {
+        initialStep = 1;
+        initialActionSubStep = 'key_picker';
+      } else if (intent.triggerType === 'variable' && !intent.variableName) {
+        initialStep = 1;
+        initialActionSubStep = 'config_event_params';
+      } else if (intent.triggerType === 'timer' && intent.timerInterval === undefined) {
+        initialStep = 1;
+        initialActionSubStep = 'config_event_params';
+      }
+
       setActiveWizard({
-        step: 3,
+        step: initialStep,
         objectPhase: 'subject',
         subjectSubStep: 'choose_object',
         targetSubStep: 'choose_object',
@@ -145,7 +158,13 @@ export function RuleBook() {
         targetId: undefined,
         targetTag: undefined,
         targetStateId: undefined,
-        actionSubStep: 'main',
+        keyName: intent.keyName,
+        variableName: intent.variableName,
+        variableTriggerMode: intent.variableName ? 'on_change' : undefined,
+        timerInterval: intent.timerInterval,
+        timerType: intent.timerInterval !== undefined ? 'once' : undefined,
+        proximityDistance: intent.proximityDistance,
+        actionSubStep: initialActionSubStep,
       });
     },
     [entities, customArchetypes]

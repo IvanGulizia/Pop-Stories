@@ -1,6 +1,7 @@
 import React from 'react';
 import { ChevronDown, ChevronRight, Shield } from 'lucide-react';
 import { Entity, EntityState } from '../../types';
+import { BehaviorRuleShortcutButton } from './BehaviorRuleShortcutButton';
 
 interface HitboxColliderCardProps {
   entity: Entity;
@@ -151,15 +152,23 @@ export function HitboxColliderCard({
 
           {/* Mode de collision physique */}
           <div className="p-2 bg-white rounded-xl border border-slate-200 space-y-1.5">
-            <div>
-              <div className="font-bold text-slate-700 text-xs">Mode du Collider physique</div>
-              <div className="text-[10px] text-slate-400 leading-snug">
-                {colliderMode === 'disabled'
-                  ? 'Aucune collision physique ni détection de contact (visuel et LookAt actifs).'
-                  : colliderMode === 'trigger_only'
-                  ? 'Capteur traversable uniquement (ne repousse jamais les autres objets).'
-                  : 'Suit le comportement normal (solide si Physique activée, sinon capteur).'}
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-bold text-slate-700 text-xs">Mode du Collider physique</div>
+                <div className="text-[10px] text-slate-400 leading-snug">
+                  {colliderMode === 'disabled'
+                    ? 'Aucune collision physique ni détection de contact (visuel et LookAt actifs).'
+                    : colliderMode === 'trigger_only'
+                    ? 'Capteur traversable uniquement (ne repousse jamais les autres objets).'
+                    : 'Suit le comportement normal (solide si Physique activée, sinon capteur).'}
+                </div>
               </div>
+              <BehaviorRuleShortcutButton
+                entityId={entity.id}
+                triggerType="collision"
+                triggerPhase="enter"
+                label="Collision"
+              />
             </div>
             <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-lg">
               {[

@@ -259,18 +259,35 @@ describe('Timeline Avancée (Animation Intra-État par Calques)', () => {
       ).toBeUndefined();
     });
 
-    it('gère insertion (snap sur tolérance), déplacement et suppression de keyframes', () => {
+    it('gère insertion (auto-ancrage t=0 façon Unity, snap sur tolérance), déplacement et suppression de keyframes', () => {
       let tl = createDefaultAdvancedTimeline(makeLayers());
 
-      // Insertion à 0.5s
+      // Insertion à 0.5s sur une piste vide crée automatiquement t=0 avec la pose d'origine non modifiée
       const ins1 = upsertLayerKeyframe({
         timeline: tl,
         layerId: 'layer-head',
         timeSec: 0.5,
         patch: { x: 15 },
+        originBasePose: {
+          x: 0,
+          y: 0,
+          rotation: 0,
+          scaleX: 1,
+          scaleY: 1,
+          opacity: 1,
+          pivot: { x: 0.5, y: 0.25 },
+          overrideStrokeColor: undefined,
+          overrideFillColor: undefined,
+          strokeWidthScale: 1,
+          hasKeyframes: false,
+        },
       });
       tl = ins1.nextTimeline;
-      expect(tl.tracks[0].keyframes).toHaveLength(1);
+      expect(tl.tracks[0].keyframes).toHaveLength(2);
+      expect(tl.tracks[0].keyframes[0].timeSec).toBe(0);
+      expect(tl.tracks[0].keyframes[0].x).toBe(0);
+      expect(tl.tracks[0].keyframes[1].timeSec).toBe(0.5);
+      expect(tl.tracks[0].keyframes[1].x).toBe(15);
 
       // Mise à jour à 0.51s (< 0.025s tolérance) => snap sur la même keyframe sans doublon
       const insSnap = upsertLayerKeyframe({
@@ -280,11 +297,11 @@ describe('Timeline Avancée (Animation Intra-État par Calques)', () => {
         patch: { rotation: 30 },
       });
       tl = insSnap.nextTimeline;
-      expect(tl.tracks[0].keyframes).toHaveLength(1);
-      expect(tl.tracks[0].keyframes[0].x).toBe(15);
-      expect(tl.tracks[0].keyframes[0].rotation).toBe(30);
+      expect(tl.tracks[0].keyframes).toHaveLength(2);
+      expect(tl.tracks[0].keyframes[1].x).toBe(15);
+      expect(tl.tracks[0].keyframes[1].rotation).toBe(30);
 
-      // Deuxième keyframe à 1.5s puis déplacement avant 0.5s => re-tri automatique
+      // Troisième keyframe à 1.5s puis déplacement avant 0.5s => re-tri automatique
       const ins2 = upsertLayerKeyframe({
         timeline: tl,
         layerId: 'layer-head',
@@ -297,18 +314,28 @@ describe('Timeline Avancée (Animation Intra-État par Calques)', () => {
         keyframeId: ins2.keyframeId,
         nextTimeSec: 0.2,
       });
-      expect(collectDistinctKeyframeTimes(tl)).toEqual([0.2, 0.5]);
+      expect(collectDistinctKeyframeTimes(tl)).toEqual([0, 0.2, 0.5]);
 
       tl = deleteLayerKeyframe({
         timeline: tl,
         layerId: 'layer-head',
         keyframeId: ins2.keyframeId,
       });
-      expect(collectDistinctKeyframeTimes(tl)).toEqual([0.5]);
+      expect(collectDistinctKeyframeTimes(tl)).toEqual([0, 0.5]);
       expect(resolveDefaultLayerPivot(makePaths(), 'layer-head', makeLayers())).toEqual({
         x: 0.5,
         y: 0.25,
       });
+
+      // Mode opt-out explicite (seedStartKeyframe: false) reste possible pour tests unitaires ciblés
+      const noSeed = upsertLayerKeyframe({
+        timeline: createDefaultAdvancedTimeline(makeLayers()),
+        layerId: 'layer-head',
+        timeSec: 0.5,
+        patch: { x: 25 },
+        seedStartKeyframe: false,
+      });
+      expect(collectDistinctKeyframeTimes(noSeed.nextTimeline)).toEqual([0.5]);
     });
 
     it('exécute la lecture loop, ping_pong, once, reset sur changement état et scrubbing piloté', () => {

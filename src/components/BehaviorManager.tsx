@@ -989,7 +989,13 @@ export function renderBehaviorControls({
 
   switch (behavior.type) {
     case 'draggable':
-      return <DraggableBehaviorControls b={{ ...behavior, ...(override || {}) } as DraggableBehaviorConfig} update={update} />;
+      return (
+        <DraggableBehaviorControls
+          b={{ ...behavior, ...(override || {}) } as DraggableBehaviorConfig}
+          update={update}
+          entityId={entityId}
+        />
+      );
     case 'interactive_puppet':
       return (
         <InteractivePuppetControls
@@ -1016,7 +1022,13 @@ export function renderBehaviorControls({
         />
       );
     case 'auto_destroy':
-      return <AutoDestroyBehaviorControls b={{ ...behavior, ...(override || {}) } as AutoDestroyBehaviorConfig} update={update} />;
+      return (
+        <AutoDestroyBehaviorControls
+          b={{ ...behavior, ...(override || {}) } as AutoDestroyBehaviorConfig}
+          update={update}
+          entityId={entityId}
+        />
+      );
     case 'constant_velocity':
       return <ConstantVelocityBehaviorControls b={{ ...behavior, ...(override || {}) } as ConstantVelocityBehaviorConfig} update={update} />;
     case 'keyboard_control':
@@ -1165,9 +1177,21 @@ export function renderBehaviorControls({
         />
       );
     case 'slider':
-      return <SliderBehaviorControls b={{ ...behavior, ...(override || {}) } as SliderBehaviorConfig} update={update} />;
+      return (
+        <SliderBehaviorControls
+          b={{ ...behavior, ...(override || {}) } as SliderBehaviorConfig}
+          update={update}
+          entityId={entityId}
+        />
+      );
     case 'rotate_drag':
-      return <RotateDragBehaviorControls b={{ ...behavior, ...(override || {}) } as RotateDragBehaviorConfig} update={update} />;
+      return (
+        <RotateDragBehaviorControls
+          b={{ ...behavior, ...(override || {}) } as RotateDragBehaviorConfig}
+          update={update}
+          entityId={entityId}
+        />
+      );
     case 'snap':
       return (
         <SnapBehaviorControls

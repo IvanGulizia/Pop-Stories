@@ -77,6 +77,7 @@ export function SnapBehaviorControls({
     b.approachingStateId,
     b.snappedStateId,
     b.pullingStateId,
+    b.pullReturnStateId,
     b.unsnappedStateId,
   ].filter(Boolean).length;
 
@@ -1243,6 +1244,7 @@ export function SnapBehaviorControls({
           { key: 'approachingStateId' as const, label: "À l'approche (aimant)", suggested: 'Approche', val: b.approachingStateId },
           { key: 'snappedStateId' as const, label: 'État quand aimanté', suggested: 'Aimanté', val: b.snappedStateId },
           { key: 'pullingStateId' as const, label: 'En traction (résistance)', suggested: 'Traction', val: b.pullingStateId },
+          { key: 'pullReturnStateId' as const, label: 'Retour à la normale (relâché)', suggested: 'Normal', val: b.pullReturnStateId },
           { key: 'unsnappedStateId' as const, label: 'État au détachement', suggested: 'Libre', val: b.unsnappedStateId },
         ].map((slot) => (
           <div

@@ -11,6 +11,10 @@ interface BehaviorRuleShortcutButtonProps {
   label: string;
   suggestedRuleName?: string;
   compact?: boolean;
+  keyName?: string;
+  variableName?: string;
+  timerInterval?: number;
+  proximityDistance?: number;
 }
 
 export function BehaviorRuleShortcutButton({
@@ -20,6 +24,10 @@ export function BehaviorRuleShortcutButton({
   label,
   suggestedRuleName,
   compact = false,
+  keyName,
+  variableName,
+  timerInterval,
+  proximityDistance,
 }: BehaviorRuleShortcutButtonProps) {
   const entities = useSceneStore((s) => s.entities || EMPTY_RECORD);
   const customArchetypes = useSceneStore((s) => s.customArchetypes || EMPTY_RECORD);
@@ -53,6 +61,10 @@ export function BehaviorRuleShortcutButton({
       triggerPhase,
       label,
       suggestedRuleName: suggestedRuleName || `${entity.name} — ${label}`,
+      ...(keyName ? { keyName } : {}),
+      ...(variableName ? { variableName } : {}),
+      ...(timerInterval !== undefined ? { timerInterval } : {}),
+      ...(proximityDistance !== undefined ? { proximityDistance } : {}),
     });
   };
 

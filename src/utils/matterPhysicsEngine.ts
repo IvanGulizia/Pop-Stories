@@ -147,9 +147,13 @@ import {
 import { resolveEffectiveParentOffset } from '../store/parentingHelpers';
 import {
   DrivenAnimationRuntimeState,
+  boxesOverlapForTraverse,
   computeColliderTraverseProgress,
   createInitialDrivenAnimationRuntime,
   detectAutoTraverseAxis,
+  normalizeTraverseRangePct,
+  resolveTraverseSliceAxis,
+  sliceTraverseColliderBox,
   stepDrivenAnimationEntity,
   applyManualAnimationControl,
 } from './physics/drivenAnimationSolver';
@@ -444,9 +448,11 @@ const worldPinRuntimeMeta = new Map<
     breakDistance: number;
     breakable: boolean;
     pullingStateId?: string;
+    returnStateId?: string;
     brokenStateId?: string;
     isPulling?: boolean;
     prePullStateId?: string;
+    returnedFromPullWithoutBreak?: boolean;
   }
 >();
 const brokenWorldPinStateIds = new Map<
@@ -2924,9 +2930,11 @@ export function stepMatterPhysics(params: {
         breakDistance,
         breakable,
         pullingStateId: physics!.worldPinPullingStateId,
+        returnStateId: physics!.worldPinReturnStateId,
         brokenStateId: physics!.worldPinBrokenStateId,
         isPulling: false,
         prePullStateId: undefined,
+        returnedFromPullWithoutBreak: false,
       };
       worldPinRuntimeMeta.set(entity.id, meta);
     } else {
@@ -2935,6 +2943,7 @@ export function stepMatterPhysics(params: {
       meta.breakDistance = breakDistance;
       meta.breakable = breakable;
       meta.pullingStateId = physics!.worldPinPullingStateId;
+      meta.returnStateId = physics!.worldPinReturnStateId;
       meta.brokenStateId = physics!.worldPinBrokenStateId;
       pinConstraint.pointA.x = meta.anchorWorld.x;
       pinConstraint.pointA.y = meta.anchorWorld.y;
@@ -4418,6 +4427,8 @@ export function stepMatterPhysics(params: {
         pinWorldB.y - meta.anchorWorld.y
       );
       const activeGrab = mouseGrabConstraints.get(pinEntId);
+      const activeManualDrag = activeDragPositions[pinEntId];
+      const isActivelyHeld = Boolean(activeGrab || activeManualDrag);
       const cursorPullPx = activeGrab
         ? Math.hypot(
             activeGrab.targetWorld.x - meta.anchorWorld.x,
@@ -4460,6 +4471,7 @@ export function stepMatterPhysics(params: {
 
         meta.isPulling = false;
         meta.prePullStateId = undefined;
+        meta.returnedFromPullWithoutBreak = false;
 
         if (targetBrokenStateId) {
           stateChanges[pinEntId] = targetBrokenStateId;
@@ -4468,18 +4480,31 @@ export function stepMatterPhysics(params: {
         }
       } else {
         const wasPulling = Boolean(meta.isPulling);
-        if (!wasPulling && activeGrab && stressRatio > 0.12) {
+        if (!wasPulling && isActivelyHeld && stressRatio > 0.12) {
           meta.isPulling = true;
+          meta.returnedFromPullWithoutBreak = false;
           meta.prePullStateId = pinEntity.currentStateId;
           if (meta.pullingStateId && pinEntity.states[meta.pullingStateId] && !stateChanges[pinEntId]) {
             stateChanges[pinEntId] = meta.pullingStateId;
           }
-        } else if (wasPulling && (!activeGrab || stressRatio < 0.05)) {
+        } else if (wasPulling && (!isActivelyHeld || stressRatio < 0.05)) {
           meta.isPulling = false;
-          if (meta.prePullStateId && pinEntity.states[meta.prePullStateId] && !stateChanges[pinEntId]) {
-            stateChanges[pinEntId] = meta.prePullStateId;
+          let returnTargetId: string | undefined;
+          if (meta.returnStateId && pinEntity.states[meta.returnStateId]) {
+            returnTargetId = meta.returnStateId;
+            meta.returnedFromPullWithoutBreak = true;
+          } else if (meta.prePullStateId && pinEntity.states[meta.prePullStateId]) {
+            returnTargetId = meta.prePullStateId;
+            meta.returnedFromPullWithoutBreak = false;
+          }
+          if (returnTargetId && !stateChanges[pinEntId]) {
+            stateChanges[pinEntId] = returnTargetId;
           }
           meta.prePullStateId = undefined;
+        } else if (!isActivelyHeld && meta.returnedFromPullWithoutBreak) {
+          // Conserve returnedFromPullWithoutBreak tant qu'aucune nouvelle saisie/traction n'intervient
+        } else if (isActivelyHeld && !meta.isPulling) {
+          meta.returnedFromPullWithoutBreak = false;
         }
         debugWorldPins.set(pinEntId, {
           anchor: { x: meta.anchorWorld.x, y: meta.anchorWorld.y },
@@ -5646,8 +5671,13 @@ export function stepMatterPhysics(params: {
         const wasRecPulling = Boolean(recRt.isPulling);
         let nextRecPulling = false;
         let nextRecPrePull = recRt.prePullStateId;
+        let nextReturnedFromPull = Boolean(recRt.returnedFromPullWithoutBreak);
+        if ((prevSnappedCount === 0 && activeCount > 0) || (prevSnappedCount > 0 && activeCount === 0)) {
+          nextReturnedFromPull = false;
+        }
         if (anyPulling && activeCount > 0) {
           nextRecPulling = true;
+          nextReturnedFromPull = false;
           if (!wasRecPulling) {
             nextRecPrePull = entity.currentStateId;
             if (snapBeh.pullingStateId && entity.states[snapBeh.pullingStateId] && !stateChanges[entity.id]) {
@@ -5656,16 +5686,23 @@ export function stepMatterPhysics(params: {
           }
         } else if (wasRecPulling) {
           nextRecPulling = false;
-          if (activeCount > 0 && !stateChanges[entity.id]) {
-            const restoreId =
-              snapBeh.snappedStateId && entity.states[snapBeh.snappedStateId]
-                ? snapBeh.snappedStateId
-                : nextRecPrePull && entity.states[nextRecPrePull]
-                ? nextRecPrePull
-                : undefined;
-            if (restoreId && restoreId !== entity.currentStateId) {
+          if (activeCount > 0) {
+            let restoreId: string | undefined;
+            if (snapBeh.pullReturnStateId && entity.states[snapBeh.pullReturnStateId]) {
+              restoreId = snapBeh.pullReturnStateId;
+              nextReturnedFromPull = true;
+            } else if (snapBeh.snappedStateId && entity.states[snapBeh.snappedStateId]) {
+              restoreId = snapBeh.snappedStateId;
+              nextReturnedFromPull = false;
+            } else if (nextRecPrePull && entity.states[nextRecPrePull]) {
+              restoreId = nextRecPrePull;
+              nextReturnedFromPull = false;
+            }
+            if (restoreId && restoreId !== entity.currentStateId && !stateChanges[entity.id]) {
               stateChanges[entity.id] = restoreId;
             }
+          } else {
+            nextReturnedFromPull = false;
           }
           nextRecPrePull = undefined;
         }
@@ -5684,6 +5721,7 @@ export function stepMatterPhysics(params: {
           isApproaching: anyApproaching,
           isPulling: nextRecPulling,
           prePullStateId: nextRecPrePull,
+          returnedFromPullWithoutBreak: nextReturnedFromPull,
         });
 
         const recCenter = getSnapAnchorWorldPoint(
@@ -6810,10 +6848,42 @@ export function stepMatterPhysics(params: {
           }
 
           const bOther = getEntityWorldColliderBounds(other);
-          let touching =
-            activePhysicsCollisionPairs.has(`${entity.id}:::${other.id}`) ||
-            activePhysicsCollisionPairs.has(`${other.id}:::${entity.id}`);
-          if (!touching) {
+          const selfRange =
+            drivenBeh.sourceType === 'collision_traverse'
+              ? normalizeTraverseRangePct(
+                  drivenBeh.traverseSelfStartPct,
+                  drivenBeh.traverseSelfEndPct
+                )
+              : null;
+          const targetRange =
+            drivenBeh.sourceType === 'collision_traverse'
+              ? normalizeTraverseRangePct(
+                  drivenBeh.traverseTargetStartPct,
+                  drivenBeh.traverseTargetEndPct
+                )
+              : null;
+          const hasCustomTraverseZones = Boolean(
+            selfRange?.isCustom || targetRange?.isCustom
+          );
+          const rawTraverseAxis = drivenBeh.traverseAxis || 'auto';
+          const sliceAxisHint =
+            rawTraverseAxis === 'auto' && rtState.wasTouching && rtState.detectedTraverseAxis
+              ? rtState.detectedTraverseAxis
+              : resolveTraverseSliceAxis(rawTraverseAxis, bSelf, bOther);
+          const activeSelfBox =
+            hasCustomTraverseZones && selfRange
+              ? sliceTraverseColliderBox(bSelf, selfRange.startPct, selfRange.endPct, sliceAxisHint)
+              : bSelf;
+          const activeOtherBox =
+            hasCustomTraverseZones && targetRange
+              ? sliceTraverseColliderBox(bOther, targetRange.startPct, targetRange.endPct, sliceAxisHint)
+              : bOther;
+
+          let touching = hasCustomTraverseZones
+            ? boxesOverlapForTraverse(activeSelfBox, activeOtherBox, 1.5)
+            : activePhysicsCollisionPairs.has(`${entity.id}:::${other.id}`) ||
+              activePhysicsCollisionPairs.has(`${other.id}:::${entity.id}`);
+          if (!touching && !hasCustomTraverseZones) {
             const tol = 2;
             if (bSelf.colliderType === 'circle' && bOther.colliderType === 'circle') {
               const rSum = bSelf.radius + bOther.radius + tol;
@@ -6852,12 +6922,16 @@ export function stepMatterPhysics(params: {
             };
             entryEdgeHint = detectAutoTraverseAxis(bSelf, bOther);
             const resolvedAxis =
-              (drivenBeh.traverseAxis || 'auto') === 'auto'
+              rawTraverseAxis === 'auto'
                 ? rtState.wasTouching && rtState.detectedTraverseAxis
                   ? rtState.detectedTraverseAxis
                   : entryEdgeHint
-                : drivenBeh.traverseAxis!;
-            traverseProgress = computeColliderTraverseProgress(bSelf, bOther, resolvedAxis);
+                : rawTraverseAxis;
+            traverseProgress = computeColliderTraverseProgress(
+              activeSelfBox,
+              activeOtherBox,
+              resolvedAxis
+            );
 
             const relContact = {
               x: selfCenterX - (other.position.x + other.size.width / 2),
@@ -7453,7 +7527,7 @@ export function stepMatterPhysics(params: {
         }
       }
 
-      // Candidat 5f : Snap (Prioritaire sur Marionnette & Locomotions tant qu'actif)
+      // Candidat 5f : Snap & Épingle au monde (Prioritaire sur Marionnette & Locomotions tant qu'actif)
       let snapCand: (StateCandidateInput & { isActive: boolean }) | undefined;
       if (snapBeh && snapBeh.enabled !== false) {
         const sBound = new Set(
@@ -7461,6 +7535,7 @@ export function stepMatterPhysics(params: {
             snapBeh.approachingStateId,
             snapBeh.snappedStateId,
             snapBeh.pullingStateId,
+            snapBeh.pullReturnStateId,
             snapBeh.unsnappedStateId,
           ].filter((sid): sid is string => hasState(sid))
         );
@@ -7470,10 +7545,18 @@ export function stepMatterPhysics(params: {
             const activeHeldCount = receptaclePrevSnappedIds.get(entity.id)?.size ?? 0;
             const isPullingNow = Boolean(sRt?.isPulling && activeHeldCount > 0);
             const isHeldNow = activeHeldCount > 0;
+            const isReturnNow = Boolean(
+              isHeldNow &&
+                !isPullingNow &&
+                sRt?.returnedFromPullWithoutBreak &&
+                hasState(snapBeh.pullReturnStateId)
+            );
             const isAppNow = Boolean(sRt?.isApproaching && !isHeldNow);
             let desiredSnapState: string | undefined;
             if (isPullingNow && hasState(snapBeh.pullingStateId)) {
               desiredSnapState = snapBeh.pullingStateId;
+            } else if (isReturnNow && hasState(snapBeh.pullReturnStateId)) {
+              desiredSnapState = snapBeh.pullReturnStateId;
             } else if (isHeldNow && hasState(snapBeh.snappedStateId)) {
               desiredSnapState = snapBeh.snappedStateId;
             } else if (isAppNow && hasState(snapBeh.approachingStateId)) {
@@ -7487,10 +7570,18 @@ export function stepMatterPhysics(params: {
           } else {
             const isPullingNow = Boolean(sRt?.isSnapped && sRt?.isPulling);
             const isSnappedNow = Boolean(sRt?.isSnapped);
+            const isReturnNow = Boolean(
+              isSnappedNow &&
+                !isPullingNow &&
+                sRt?.returnedFromPullWithoutBreak &&
+                hasState(snapBeh.pullReturnStateId)
+            );
             const isAppNow = Boolean(!isSnappedNow && sRt?.isApproaching);
             let desiredSnapState: string | undefined;
             if (isPullingNow && hasState(snapBeh.pullingStateId)) {
               desiredSnapState = snapBeh.pullingStateId;
+            } else if (isReturnNow && hasState(snapBeh.pullReturnStateId)) {
+              desiredSnapState = snapBeh.pullReturnStateId;
             } else if (isSnappedNow && hasState(snapBeh.snappedStateId)) {
               desiredSnapState = snapBeh.snappedStateId;
             } else if (isAppNow && hasState(snapBeh.approachingStateId)) {
@@ -7500,6 +7591,42 @@ export function stepMatterPhysics(params: {
               boundIds: sBound,
               desiredStateId: desiredSnapState,
               isActive: Boolean(desiredSnapState),
+            };
+          }
+        }
+      }
+
+      const worldPinRt = worldPinRuntimeMeta.get(entity.id);
+      if (worldPinRt && (!snapCand || !snapCand.isActive)) {
+        const wpBound = new Set(
+          [worldPinRt.pullingStateId, worldPinRt.returnStateId, worldPinRt.brokenStateId].filter(
+            (sid): sid is string => hasState(sid)
+          )
+        );
+        if (wpBound.size > 0) {
+          let desiredWpState: string | undefined;
+          if (worldPinRt.isPulling && hasState(worldPinRt.pullingStateId)) {
+            desiredWpState = worldPinRt.pullingStateId;
+          } else if (
+            !worldPinRt.isPulling &&
+            worldPinRt.returnedFromPullWithoutBreak &&
+            hasState(worldPinRt.returnStateId)
+          ) {
+            desiredWpState = worldPinRt.returnStateId;
+          }
+          if (desiredWpState) {
+            snapCand = {
+              boundIds: new Set([...(snapCand?.boundIds || []), ...wpBound]),
+              desiredStateId: desiredWpState,
+              isActive: true,
+            };
+          } else if (snapCand) {
+            wpBound.forEach((sid) => snapCand!.boundIds.add(sid));
+          } else {
+            snapCand = {
+              boundIds: wpBound,
+              desiredStateId: undefined,
+              isActive: false,
             };
           }
         }

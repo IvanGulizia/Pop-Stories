@@ -18,6 +18,7 @@ import {
   resetMatterPhysicsRuntime,
   stepMatterPhysics,
 } from '../utils/matterPhysicsEngine';
+import { doesRuleMatchEntityAndTrigger } from '../utils/ruleLinkHelpers';
 
 function makeEntity(overrides: Partial<Entity> & { id: string }): Entity {
   const { id, ...rest } = overrides;
@@ -315,5 +316,40 @@ describe('ruleExecutionEngine spawn_entity impulse', () => {
 
     expect(allEntities['bullet-spawned'].position.x).toBeGreaterThan(spawnedEnt.position.x + 50);
     resetMatterPhysicsRuntime();
+  });
+
+  it('associe les règles globales keyboard, timer et variable aux entités ciblées par leurs actions', () => {
+    const hero = makeEntity({ id: 'hero-1', type: 'player', tags: ['hero'] });
+
+    const kbRule = {
+      id: 'r-kb',
+      name: 'Clavier',
+      enabled: true,
+      trigger: { id: 't-kb', type: 'keyboard' as const, keyName: 'Space', phase: 'down' as const },
+      actions: [{ id: 'a1', type: 'move_entity' as const, targetMode: 'instance' as const, targetId: 'hero-1' }],
+    };
+    const timerRule = {
+      id: 'r-timer',
+      name: 'Timer',
+      enabled: true,
+      trigger: { id: 't-timer', type: 'timer' as const, timerInterval: 2 },
+      actions: [{ id: 'a2', type: 'delete_entity' as const, targetMode: 'type' as const, targetType: 'player' }],
+    };
+    const varRule = {
+      id: 'r-var',
+      name: 'Variable',
+      enabled: true,
+      trigger: { id: 't-var', type: 'variable' as const, variableName: 'slider_val' },
+      actions: [{ id: 'a3', type: 'control_animation' as const, targetMode: 'tag' as const, targetTag: '#hero' }],
+    };
+
+    expect(doesRuleMatchEntityAndTrigger(kbRule, hero, 'keyboard')).toBe(true);
+    expect(doesRuleMatchEntityAndTrigger(timerRule, hero, 'timer')).toBe(true);
+    expect(doesRuleMatchEntityAndTrigger(varRule, hero, 'variable')).toBe(true);
+
+    const other = makeEntity({ id: 'other', type: 'box', tags: ['prop'] });
+    expect(doesRuleMatchEntityAndTrigger(kbRule, other, 'keyboard')).toBe(false);
+    expect(doesRuleMatchEntityAndTrigger(timerRule, other, 'timer')).toBe(false);
+    expect(doesRuleMatchEntityAndTrigger(varRule, other, 'variable')).toBe(false);
   });
 });

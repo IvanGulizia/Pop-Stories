@@ -1,4 +1,5 @@
 import React from 'react';
+import { Sliders } from 'lucide-react';
 import { EMPTY_RECORD, useSceneStore } from '../../store/useSceneStore';
 import {
   RotateDragBehaviorConfig,
@@ -8,13 +9,17 @@ import {
   RotateDragStepMode,
 } from '../../types';
 import { EditableNumericValue } from '../shared/EditableNumericValue';
+import { BehaviorSubSection } from './BehaviorSubSection';
+import { BehaviorRuleShortcutButton } from './BehaviorRuleShortcutButton';
 
 export function RotateDragBehaviorControls({
   b,
   update,
+  entityId,
 }: {
   b: RotateDragBehaviorConfig;
   update: (partial: Partial<RotateDragBehaviorConfig>) => void;
+  entityId?: string;
 }) {
   const initialGameVariables = useSceneStore((s) => s.initialGameVariables || EMPTY_RECORD);
   const variableNames = Array.from(new Set(['score', ...Object.keys(initialGameVariables)])).sort();
@@ -457,8 +462,32 @@ export function RotateDragBehaviorControls({
       </div>
 
       {/* F. Sorties Variables & Affichage */}
-      <div className="p-2 bg-amber-50/40 rounded-xl border border-amber-200 space-y-2">
-        <span className="font-bold text-amber-950 text-xs block">F. Sortie vers Variables</span>
+      <BehaviorSubSection
+        title="F. Sortie vers Variables"
+        subtitle="Variables liées et événements cadran"
+        icon={<Sliders className="w-3.5 h-3.5 text-amber-600" />}
+        summaryBadge={b.outputNormalizedVariable || b.outputAngleVariable || b.outputStepVariable || undefined}
+        persistKey={entityId ? `${entityId}:${b.id}:rotate_drag_vars` : undefined}
+        defaultOpen={true}
+        tone="amber"
+        ruleShortcuts={
+          <>
+            <BehaviorRuleShortcutButton
+              entityId={entityId}
+              triggerType="variable"
+              variableName={b.outputNormalizedVariable || b.outputAngleVariable || b.outputStepVariable}
+              label="Variable Cadran"
+            />
+            <BehaviorRuleShortcutButton
+              entityId={entityId}
+              triggerType="drag"
+              triggerPhase="drag_release"
+              label="Relâchement"
+              compact
+            />
+          </>
+        }
+      >
         <datalist id="rotate-drag-vars-list">
           {variableNames.map((v) => (
             <option key={v} value={v} />
@@ -524,7 +553,7 @@ export function RotateDragBehaviorControls({
             />
           </div>
         )}
-      </div>
+      </BehaviorSubSection>
 
       {/* Afficher cadran en Play */}
       <div className="flex items-center justify-between p-2 bg-white rounded-xl border border-slate-200">

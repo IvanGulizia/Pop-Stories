@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { Entity, SnapBehaviorConfig } from '../types';
+import { Entity, PhysicsBehaviorConfig, SnapBehaviorConfig } from '../types';
 import { useSceneStore } from '../store/useSceneStore';
 import { DEFAULT_SCENE_CAMERA_CONFIG, resolveEffectivePlayAspectRatio } from '../utils/cameraSolver';
 import {
@@ -9,11 +9,14 @@ import {
   stepSnapSolver,
 } from '../utils/physics/snapSolver';
 import {
+  endPhysicsGrab,
   isActiveBidirectionalDragTarget,
   resetMatterPhysicsRuntime,
   resolvePlayEntityDraggable,
   setActiveDragPosition,
+  startPhysicsGrab,
   stepMatterPhysics,
+  updatePhysicsGrabTarget,
 } from '../utils/matterPhysicsEngine';
 
 function makeEntity(id: string, overrides: Partial<Entity> = {}): Entity {
@@ -1262,5 +1265,247 @@ describe('Canvas libre par défaut, magnétisme drag, état en traction & repèr
       }
     }
     expect(ball.position.x).toBeGreaterThan(170);
+  });
+
+  it('applique et conserve pullReturnStateId lorsqu’on relâche un objet snappé ou un réceptacle sans casser le snap', () => {
+    // 1. Test solveur pur stepSnapSolver
+    const magnet = makeEntity('magnet-pure', {
+      position: { x: 200, y: 100 },
+      currentStateId: 'state-snapped',
+      states: {
+        'state-snapped': { id: 'state-snapped', name: 'Snapped', color: '#22c55e', scale: 1, rotation: 0 },
+        'state-pulling': { id: 'state-pulling', name: 'Pulling', color: '#f59e0b', scale: 1, rotation: 0 },
+        'state-normal-return': { id: 'state-normal-return', name: 'Normal', color: '#06b6d4', scale: 1, rotation: 0 },
+        'state-broken': { id: 'state-broken', name: 'Broken', color: '#ef4444', scale: 1, rotation: 0 },
+      },
+    });
+    const anchor = makeEntity('anchor-pure', {
+      position: { x: 200, y: 100 },
+    });
+    const cfg: SnapBehaviorConfig = {
+      id: 'snap-return-pure',
+      type: 'snap',
+      enabled: true,
+      targetType: 'entity',
+      targetEntityId: 'anchor-pure',
+      snapTrigger: 'always_when_near',
+      snapRadius: 80,
+      snapMode: 'instant',
+      snapAlignment: 'center',
+      attachBehavior: 'position_only',
+      allowPullUnsnap: true,
+      unsnapDistance: 90,
+      snappedStateId: 'state-snapped',
+      pullingStateId: 'state-pulling',
+      pullReturnStateId: 'state-normal-return',
+      unsnappedStateId: 'state-broken',
+    };
+    const snappedRt: SnapRuntimeEntry = {
+      ...createInitialSnapRuntimeEntry(),
+      isSnapped: true,
+      snappedTargetId: 'anchor-pure',
+      snappedAtPos: { x: 200, y: 100 },
+      prePullStateId: 'state-snapped',
+    };
+
+    // Tire à 25px (< 90px) -> state-pulling
+    const sPull = stepSnapSolver({
+      entity: { ...magnet, position: { x: 225, y: 100 } },
+      config: cfg,
+      runtime: snappedRt,
+      allEntities: { 'magnet-pure': { ...magnet, position: { x: 225, y: 100 } }, 'anchor-pure': anchor },
+      dt: 1 / 60,
+      isDragging: true,
+      dragPos: { x: 225, y: 100 },
+      justReleased: false,
+    });
+    expect(sPull.stateChange).toBe('state-pulling');
+
+    // Relâche sans casser -> bascule vers pullReturnStateId et marque returnedFromPullWithoutBreak
+    const sRelease = stepSnapSolver({
+      entity: { ...magnet, position: { x: 225, y: 100 }, currentStateId: 'state-pulling' },
+      config: cfg,
+      runtime: sPull.nextRuntime,
+      allEntities: { 'magnet-pure': { ...magnet, position: { x: 225, y: 100 } }, 'anchor-pure': anchor },
+      dt: 1 / 60,
+      isDragging: false,
+      justReleased: true,
+    });
+    expect(sRelease.stateChange).toBe('state-normal-return');
+    expect(sRelease.nextRuntime.returnedFromPullWithoutBreak).toBe(true);
+
+    // 2. Intégration complète stepMatterPhysics (Objet aimanté + Marionnette + Réceptacle)
+    resetMatterPhysicsRuntime();
+    const sharedStates = {
+      'st-idle': { id: 'st-idle', name: 'Idle', color: '#64748b', scale: 1, rotation: 0 },
+      'st-drag': { id: 'st-drag', name: 'Drag', color: '#8b5cf6', scale: 1, rotation: 0 },
+      'st-snapped': { id: 'st-snapped', name: 'Snapped', color: '#22c55e', scale: 1, rotation: 0 },
+      'st-pull': { id: 'st-pull', name: 'Pull', color: '#f59e0b', scale: 1, rotation: 0 },
+      'st-return': { id: 'st-return', name: 'ReturnNormal', color: '#06b6d4', scale: 1, rotation: 0 },
+    };
+    let dog = makeEntity('dog', {
+      position: { x: 200, y: 200 },
+      currentStateId: 'st-idle',
+      states: sharedStates,
+      behaviors: [
+        {
+          id: 'dog-puppet',
+          type: 'interactive_puppet',
+          enabled: true,
+          stateBindings: { idleStateId: 'st-idle', dragStateId: 'st-drag' },
+        },
+        {
+          id: 'dog-snap',
+          type: 'snap',
+          enabled: true,
+          snapRole: 'magnet_object',
+          targetType: 'entity',
+          targetEntityId: 'hook',
+          snapTrigger: 'always_when_near',
+          snapRadius: 60,
+          snapMode: 'instant',
+          snapAlignment: 'center',
+          attachBehavior: 'position_only',
+          allowPullUnsnap: true,
+          unsnapDistance: 90,
+          snappedStateId: 'st-snapped',
+          pullingStateId: 'st-pull',
+          pullReturnStateId: 'st-return',
+        },
+      ],
+    });
+    let hook = makeEntity('hook', {
+      position: { x: 200, y: 200 },
+      currentStateId: 'st-idle',
+      states: sharedStates,
+      behaviors: [
+        {
+          id: 'hook-rec',
+          type: 'snap',
+          enabled: true,
+          snapRole: 'receptacle',
+          targetType: 'any',
+          maxCapacity: 1,
+          snapTrigger: 'always_when_near',
+          snapRadius: 60,
+          snapMode: 'instant',
+          snapAlignment: 'center',
+          attachBehavior: 'position_only',
+          allowPullUnsnap: true,
+          unsnapDistance: 90,
+          snappedStateId: 'st-snapped',
+          pullingStateId: 'st-pull',
+          pullReturnStateId: 'st-return',
+        },
+      ],
+    });
+
+    const stepPair = () => {
+      const r = stepMatterPhysics({
+        entities: { dog, hook },
+        canvasBounds: { width: 800, height: 600 },
+        deltaTime: 1 / 60,
+      });
+      if (r.updatedTransforms.dog?.position) {
+        dog = { ...dog, position: r.updatedTransforms.dog.position };
+      }
+      if (r.stateChanges?.dog) dog = { ...dog, currentStateId: r.stateChanges.dog };
+      if (r.stateChanges?.hook) hook = { ...hook, currentStateId: r.stateChanges.hook };
+    };
+
+    stepPair();
+    stepPair();
+    expect(dog.currentStateId).toBe('st-snapped');
+    expect(hook.currentStateId).toBe('st-snapped');
+
+    // Tire doucement (< 90px)
+    setActiveDragPosition('dog', { x: 225, y: 200 });
+    stepPair();
+    stepPair();
+    expect(dog.currentStateId).toBe('st-pull');
+    expect(hook.currentStateId).toBe('st-pull');
+
+    // Relâche sans casser -> dog & hook passent en st-return et le conservent aux ticks suivants
+    setActiveDragPosition('dog', null);
+    stepPair();
+    stepPair();
+    expect(dog.currentStateId).toBe('st-return');
+    expect(hook.currentStateId).toBe('st-return');
+    stepPair();
+    stepPair();
+    expect(dog.currentStateId).toBe('st-return');
+    expect(hook.currentStateId).toBe('st-return');
+  });
+
+  it('applique et conserve worldPinReturnStateId sur World Pin lorsqu’on relâche sans casser l’épingle', () => {
+    resetMatterPhysicsRuntime();
+    const pinStates = {
+      'pin-idle': { id: 'pin-idle', name: 'Normal', color: '#64748b', scale: 1, rotation: 0 },
+      'pin-pull': { id: 'pin-pull', name: 'Tendu', color: '#f59e0b', scale: 1, rotation: 0 },
+      'pin-return': { id: 'pin-return', name: 'Retour', color: '#10b981', scale: 1, rotation: 0 },
+      'pin-broken': { id: 'pin-broken', name: 'Cassé', color: '#ef4444', scale: 1, rotation: 0 },
+    };
+    const physPin: PhysicsBehaviorConfig = {
+      id: 'phys-pin',
+      type: 'physics',
+      enabled: true,
+      isStatic: false,
+      gravity: 0,
+      mass: 1,
+      bounce: 0,
+      friction: 0.1,
+      worldPinEnabled: true,
+      worldPinStiffness: 0.4,
+      worldPinDamping: 0.25,
+      worldPinBreakable: true,
+      worldPinBreakDistance: 120,
+      worldPinPullingStateId: 'pin-pull',
+      worldPinReturnStateId: 'pin-return',
+      worldPinBrokenStateId: 'pin-broken',
+    };
+    let sign = makeEntity('sign', {
+      position: { x: 200, y: 200 },
+      currentStateId: 'pin-idle',
+      states: pinStates,
+      behaviors: [
+        physPin,
+        {
+          id: 'sign-puppet',
+          type: 'interactive_puppet',
+          enabled: true,
+          stateBindings: { idleStateId: 'pin-idle' },
+        },
+      ],
+    });
+
+    const stepSign = () => {
+      const r = stepMatterPhysics({
+        entities: { sign },
+        canvasBounds: { width: 800, height: 600 },
+        deltaTime: 1 / 60,
+      });
+      if (r.updatedTransforms.sign?.position) {
+        sign = { ...sign, position: r.updatedTransforms.sign.position };
+      }
+      if (r.stateChanges?.sign) {
+        sign = { ...sign, currentStateId: r.stateChanges.sign };
+      }
+    };
+
+    stepSign();
+    expect(startPhysicsGrab('sign', 220, 220)).toBe(true);
+    updatePhysicsGrabTarget('sign', 260, 220);
+    for (let i = 0; i < 6; i++) {
+      stepSign();
+    }
+    expect(sign.currentStateId).toBe('pin-pull');
+
+    // Relâchement sans dépasser 120px -> pin-return conservé malgré interactive_puppet idleStateId
+    endPhysicsGrab('sign', false);
+    stepSign();
+    expect(sign.currentStateId).toBe('pin-return');
+    stepSign();
+    stepSign();
+    expect(sign.currentStateId).toBe('pin-return');
   });
 });

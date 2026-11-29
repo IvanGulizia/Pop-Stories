@@ -101,6 +101,92 @@ export interface TraverseBoundsBox {
   height: number;
 }
 
+export interface TraverseRangePct {
+  startPct: number;
+  endPct: number;
+  isCustom: boolean;
+}
+
+export function normalizeTraverseRangePct(
+  startPct?: number,
+  endPct?: number
+): TraverseRangePct {
+  const rawStart = Number.isFinite(startPct) ? Number(startPct) : 0;
+  const rawEnd = Number.isFinite(endPct) ? Number(endPct) : 100;
+  const clampedStart = Math.max(0, Math.min(99, rawStart));
+  const clampedEnd = Math.max(clampedStart + 1, Math.min(100, rawEnd));
+  const isCustom = clampedStart > 0.01 || clampedEnd < 99.99;
+  return {
+    startPct: Math.round(clampedStart * 10) / 10,
+    endPct: Math.round(clampedEnd * 10) / 10,
+    isCustom,
+  };
+}
+
+export function resolveTraverseSliceAxis(
+  axis: DrivenAnimationTraverseAxis | 'left_to_right' | 'right_to_left' | 'top_to_bottom' | 'bottom_to_top' = 'auto',
+  selfBox: TraverseBoundsBox,
+  targetBox: TraverseBoundsBox
+): 'left_to_right' | 'right_to_left' | 'top_to_bottom' | 'bottom_to_top' | 'center_inward' {
+  if (axis === 'auto') {
+    return detectAutoTraverseAxis(selfBox, targetBox);
+  }
+  return axis;
+}
+
+export function sliceTraverseColliderBox(
+  box: TraverseBoundsBox,
+  startPct?: number,
+  endPct?: number,
+  axis: DrivenAnimationTraverseAxis | 'left_to_right' | 'right_to_left' | 'top_to_bottom' | 'bottom_to_top' = 'left_to_right'
+): TraverseBoundsBox {
+  const range = normalizeTraverseRangePct(startPct, endPct);
+  if (!range.isCustom) {
+    return { ...box };
+  }
+  const s = range.startPct / 100;
+  const e = range.endPct / 100;
+  const frac = Math.max(0.01, e - s);
+  const w = Math.max(1, box.width);
+  const h = Math.max(1, box.height);
+
+  if (axis === 'top_to_bottom' || axis === 'bottom_to_top') {
+    return {
+      x: box.x,
+      y: box.y + h * s,
+      width: w,
+      height: Math.max(1, h * frac),
+    };
+  }
+  if (axis === 'center_inward') {
+    return {
+      x: box.x + w * s,
+      y: box.y + h * s,
+      width: Math.max(1, w * frac),
+      height: Math.max(1, h * frac),
+    };
+  }
+  return {
+    x: box.x + w * s,
+    y: box.y,
+    width: Math.max(1, w * frac),
+    height: h,
+  };
+}
+
+export function boxesOverlapForTraverse(
+  a: TraverseBoundsBox,
+  b: TraverseBoundsBox,
+  tol = 1.5
+): boolean {
+  return (
+    a.x <= b.x + b.width + tol &&
+    a.x + a.width + tol >= b.x &&
+    a.y <= b.y + b.height + tol &&
+    a.y + a.height + tol >= b.y
+  );
+}
+
 export function detectAutoTraverseAxis(
   selfBox: TraverseBoundsBox,
   targetBox: TraverseBoundsBox

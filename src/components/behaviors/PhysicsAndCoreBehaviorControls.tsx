@@ -18,11 +18,41 @@ import { BehaviorRuleShortcutButton } from './BehaviorRuleShortcutButton';
 export function DraggableBehaviorControls({
   b,
   update,
+  entityId,
 }: {
   b: DraggableBehaviorConfig;
   update: (partial: any) => void;
+  entityId?: string;
 }) {
-  return <GrabPhysicsControls config={b} update={update} accent="indigo" />;
+  return (
+    <BehaviorSubSection
+      title="Saisie & Lancer"
+      subtitle="Glisser-déposer et physique au lâcher"
+      icon={<Layers className="w-3.5 h-3.5 text-indigo-600" />}
+      summaryBadge={b.throwable !== false ? 'Lancer actif' : 'Simple'}
+      persistKey={entityId ? `${entityId}:${b.id}:draggable_grab` : undefined}
+      defaultOpen={true}
+      ruleShortcuts={
+        <>
+          <BehaviorRuleShortcutButton
+            entityId={entityId}
+            triggerType="drag"
+            triggerPhase="drag_start"
+            label="Début drag"
+            compact
+          />
+          <BehaviorRuleShortcutButton
+            entityId={entityId}
+            triggerType="drag"
+            triggerPhase="drag_release"
+            label="Relâchement"
+          />
+        </>
+      }
+    >
+      <GrabPhysicsControls config={b} update={update} accent="indigo" />
+    </BehaviorSubSection>
+  );
 }
 
 export function PhysicsBehaviorControls({
@@ -499,6 +529,51 @@ export function PhysicsBehaviorControls({
 
                       <div className="space-y-1 pt-1.5 border-t border-slate-100">
                         <span className="font-bold text-slate-700 text-xs block truncate">
+                          Retour à la normale (relâché sans casser)
+                        </span>
+                        <div className="flex items-center gap-1 min-w-0">
+                          <select
+                            value={b.worldPinReturnStateId || ''}
+                            onChange={(e) =>
+                              update({ worldPinReturnStateId: e.target.value || undefined })
+                            }
+                            className="flex-1 min-w-0 bg-slate-50 border border-slate-300 rounded-lg px-2 py-1 text-xs font-medium text-slate-800"
+                          >
+                            <option value="">État d&apos;avant traction (auto)</option>
+                            {stateList.map((st) => (
+                              <option key={st.id} value={st.id}>
+                                {st.name}
+                              </option>
+                            ))}
+                          </select>
+                          {b.worldPinReturnStateId && onEditStateDrawing && (
+                            <button
+                              type="button"
+                              onClick={() => onEditStateDrawing(b.worldPinReturnStateId!)}
+                              className="p-1 text-indigo-600 hover:bg-indigo-50 rounded-lg border border-indigo-200 cursor-pointer shrink-0"
+                              title="Dessiner / modifier cet état"
+                            >
+                              <Paintbrush className="w-3 h-3" />
+                            </button>
+                          )}
+                          {onQuickCreateState && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const createdId = onQuickCreateState('Normal', 'Physique');
+                                update({ worldPinReturnStateId: createdId });
+                              }}
+                              className="p-1 text-amber-700 hover:bg-amber-50 rounded-lg border border-amber-200 cursor-pointer shrink-0"
+                              title="Créer rapidement un état « Normal »"
+                            >
+                              <Plus className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1 pt-1.5 border-t border-slate-100">
+                        <span className="font-bold text-slate-700 text-xs block truncate">
                           État après arrachement
                         </span>
                         <div className="flex items-center gap-1 min-w-0">
@@ -559,12 +634,30 @@ export function PhysicsBehaviorControls({
 export function AutoDestroyBehaviorControls({
   b,
   update,
+  entityId,
 }: {
   b: AutoDestroyBehaviorConfig;
   update: (partial: any) => void;
+  entityId?: string;
 }) {
   return (
-    <div className="space-y-1.5">
+    <BehaviorSubSection
+      title="Durée de vie"
+      subtitle="Suppression automatique temporisée"
+      icon={<RotateCcw className="w-3.5 h-3.5 text-orange-600" />}
+      summaryBadge={`${b.delay ?? 3}s`}
+      persistKey={entityId ? `${entityId}:${b.id}:auto_destroy` : undefined}
+      defaultOpen={true}
+      ruleShortcuts={
+        <BehaviorRuleShortcutButton
+          entityId={entityId}
+          triggerType="timer"
+          triggerPhase="timer"
+          timerInterval={b.delay ?? 3}
+          label="Minuteur"
+        />
+      }
+    >
       {/* Ligne 1: Durée de vie avant autodestruction */}
       <div className="p-2 bg-white rounded-xl border border-slate-200">
         <div className="flex justify-between items-center text-xs text-slate-700 mb-1">
@@ -590,7 +683,7 @@ export function AutoDestroyBehaviorControls({
           className="w-full accent-orange-600"
         />
       </div>
-    </div>
+    </BehaviorSubSection>
   );
 }
 
@@ -695,6 +788,14 @@ export function KeyboardControlBehaviorControls({
         summaryBadge={b.mode === 'platformer' ? 'Plateforme' : '8 directions'}
         persistKey={entityId ? `${entityId}:${b.id}:kbd_controls` : undefined}
         defaultOpen={true}
+        ruleShortcuts={
+          <BehaviorRuleShortcutButton
+            entityId={entityId}
+            triggerType="keyboard"
+            triggerPhase="key_down"
+            label="Touche clavier"
+          />
+        }
       >
       {/* Ligne 1: Mode de jeu */}
       <div className="p-2 bg-white rounded-xl border border-slate-200 flex items-center justify-between gap-2">

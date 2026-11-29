@@ -24,6 +24,7 @@ export interface SnapRuntimeEntry {
   isPulling?: boolean;
   isSettling?: boolean;
   prePullStateId?: StateId;
+  returnedFromPullWithoutBreak?: boolean;
 }
 
 export interface SnapCandidateMatch {
@@ -95,6 +96,7 @@ export function createInitialSnapRuntimeEntry(): SnapRuntimeEntry {
     isPulling: false,
     isSettling: false,
     prePullStateId: undefined,
+    returnedFromPullWithoutBreak: false,
   };
 }
 
@@ -718,6 +720,7 @@ export function stepSnapSolver(input: SnapStepInput): SnapStepResult {
       nextRuntime.attachBehavior = null;
       nextRuntime.isSettling = false;
       nextRuntime.cooldownRemaining = cooldownSec;
+      nextRuntime.returnedFromPullWithoutBreak = false;
       return {
         nextRuntime,
         zeroVelocity: false,
@@ -769,6 +772,7 @@ export function stepSnapSolver(input: SnapStepInput): SnapStepResult {
       nextRuntime.isPulling = false;
       nextRuntime.isSettling = false;
       nextRuntime.prePullStateId = undefined;
+      nextRuntime.returnedFromPullWithoutBreak = false;
       return {
         nextRuntime,
         nextPosition: isDragging && dragPos ? dragPos : undefined,
@@ -801,18 +805,24 @@ export function stepSnapSolver(input: SnapStepInput): SnapStepResult {
     const wasPulling = Boolean(nextRuntime.isPulling);
     if (!wasPulling && anySideDragging && pullDist > 6) {
       nextRuntime.isPulling = true;
+      nextRuntime.returnedFromPullWithoutBreak = false;
       nextRuntime.prePullStateId = entity.currentStateId;
       if (config.pullingStateId && entity.states[config.pullingStateId]) {
         pullStateChange = config.pullingStateId;
       }
     } else if (wasPulling && (!anySideDragging || pullDist <= 2)) {
       nextRuntime.isPulling = false;
-      const restoreTarget =
-        config.snappedStateId && entity.states[config.snappedStateId]
-          ? config.snappedStateId
-          : nextRuntime.prePullStateId && entity.states[nextRuntime.prePullStateId]
-          ? nextRuntime.prePullStateId
-          : undefined;
+      let restoreTarget: StateId | undefined;
+      if (config.pullReturnStateId && entity.states[config.pullReturnStateId]) {
+        restoreTarget = config.pullReturnStateId;
+        nextRuntime.returnedFromPullWithoutBreak = true;
+      } else if (config.snappedStateId && entity.states[config.snappedStateId]) {
+        restoreTarget = config.snappedStateId;
+        nextRuntime.returnedFromPullWithoutBreak = false;
+      } else if (nextRuntime.prePullStateId && entity.states[nextRuntime.prePullStateId]) {
+        restoreTarget = nextRuntime.prePullStateId;
+        nextRuntime.returnedFromPullWithoutBreak = false;
+      }
       if (restoreTarget && restoreTarget !== entity.currentStateId) {
         pullStateChange = restoreTarget;
       }
@@ -1036,6 +1046,7 @@ export function stepSnapSolver(input: SnapStepInput): SnapStepResult {
   // Déclenchement d'un nouveau snap !
   nextRuntime.isSnapped = true;
   nextRuntime.isApproaching = false;
+  nextRuntime.returnedFromPullWithoutBreak = false;
   nextRuntime.snappedTargetId = candidate.target.id;
   nextRuntime.attachBehavior = attachBehavior;
   nextRuntime.snappedAtPos = candidate.goalTopLeft;

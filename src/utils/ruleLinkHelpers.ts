@@ -9,6 +9,10 @@ export interface RuleBookShortcutIntent {
   triggerPhase?: TriggerPhase;
   label: string;
   suggestedRuleName?: string;
+  keyName?: string;
+  variableName?: string;
+  timerInterval?: number;
+  proximityDistance?: number;
 }
 
 function matchesPhase(
@@ -79,6 +83,54 @@ export function doesRuleMatchEntityAndTrigger(
         Boolean(trig.targetTag) &&
         entityTags.has(trig.targetTag!.trim().replace(/^#/, '').toLowerCase()));
     if (matchesTarget) return true;
+  }
+
+  // Pour les déclencheurs globaux (clavier, minuteur, variable) sans sujet défini sur le trigger,
+  // associer les règles dont au moins une action vise cette entité / ce type / ce tag.
+  const isGlobalTrigger =
+    trig.type === 'keyboard' || trig.type === 'timer' || trig.type === 'variable';
+  if (isGlobalTrigger && !trig.subjectMode && !trig.subjectId && !trig.subjectType && !trig.subjectTag) {
+    const matchesTagClean = (rawTag?: string) => {
+      if (!rawTag) return false;
+      const clean = rawTag.trim().replace(/^#/, '').toLowerCase();
+      return Boolean(clean && entityTags.has(clean));
+    };
+    const matchesActionTarget = (rule.actions || []).some((act) => {
+      if (act.targetId && act.targetId === entity.id) return true;
+      if (act.targetType && act.targetType === entity.type) return true;
+      if (matchesTagClean(act.targetTag)) return true;
+
+      if (act.parentEntityId && act.parentEntityId === entity.id) return true;
+      if (act.parentEntityType && act.parentEntityType === entity.type) return true;
+      if (matchesTagClean(act.parentEntityTag)) return true;
+
+      if (act.spawnReferenceEntityId && act.spawnReferenceEntityId === entity.id) return true;
+      if (act.spawnReferenceEntityType && act.spawnReferenceEntityType === entity.type) return true;
+      if (matchesTagClean(act.spawnReferenceTag)) return true;
+
+      if (act.particleOriginEntityId && act.particleOriginEntityId === entity.id) return true;
+      if (act.particleOriginEntityType && act.particleOriginEntityType === entity.type) return true;
+      if (matchesTagClean(act.particleOriginTag)) return true;
+
+      if (act.moveTargetEntityId && act.moveTargetEntityId === entity.id) return true;
+      if (act.moveTargetEntityType && act.moveTargetEntityType === entity.type) return true;
+      if (matchesTagClean(act.moveTargetTag)) return true;
+
+      if (act.impulseTargetEntityId && act.impulseTargetEntityId === entity.id) return true;
+      if (act.impulseTargetEntityType && act.impulseTargetEntityType === entity.type) return true;
+      if (matchesTagClean(act.impulseTargetTag)) return true;
+
+      if (act.snapTargetEntityId && act.snapTargetEntityId === entity.id) return true;
+      if (act.snapTargetEntityType && act.snapTargetEntityType === entity.type) return true;
+      if (matchesTagClean(act.snapTargetTag)) return true;
+
+      if (act.cameraTargetId && act.cameraTargetId === entity.id) return true;
+      if (act.cameraTargetType && act.cameraTargetType === entity.type) return true;
+      if (matchesTagClean(act.cameraTargetTag)) return true;
+
+      return false;
+    });
+    if (matchesActionTarget) return true;
   }
 
   return false;
