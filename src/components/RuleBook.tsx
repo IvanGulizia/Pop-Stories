@@ -537,6 +537,7 @@ export function RuleBook() {
       animStepDelta: act.animStepDelta,
       animProgressPercent: act.animProgressPercent,
       animLoopOnStep: act.animLoopOnStep,
+      animSpeedMultiplier: act.animSpeedMultiplier,
     });
   };
 
@@ -2538,10 +2539,16 @@ export function RuleBook() {
                                 ? `Éjecter ${Math.round(act.unsnapImpulseSpeed!)}px/s`
                                 : 'Libérer aimant';
                           } else if (act.type === 'control_animation') {
-                            actionBadge = 'Animation (Frames)';
+                            actionBadge = 'Animation';
                             const mode = act.animControlMode || 'step_frame';
                             actionDetail =
-                              mode === 'set_frame'
+                              mode === 'play'
+                                ? 'Lancer la lecture (Play)'
+                                : mode === 'pause'
+                                ? 'Mettre en pause'
+                                : mode === 'set_speed'
+                                ? `Vitesse ×${Math.round((act.animSpeedMultiplier ?? 1) * 100) / 100}`
+                                : mode === 'set_frame'
                                 ? `Aller à la Frame ${Math.max(1, Math.round(act.animFrameNumber ?? 1))}`
                                 : mode === 'set_progress'
                                 ? `Fixer à ${Math.round(act.animProgressPercent ?? 50)}%`

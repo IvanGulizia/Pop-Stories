@@ -325,6 +325,7 @@ export function WizardStep3Actions({
                             animStepDelta: activeWizard.animStepDelta ?? 1,
                             animFrameNumber: activeWizard.animFrameNumber ?? 1,
                             animProgressPercent: activeWizard.animProgressPercent ?? 50,
+                            animSpeedMultiplier: activeWizard.animSpeedMultiplier ?? 1,
                           });
                         }}
                         className="w-full p-3.5 bg-white hover:bg-violet-50/70 border-2 border-slate-200 hover:border-violet-500 rounded-2xl flex items-center gap-3 text-left cursor-pointer transition-all shadow-xs hover:shadow-md group active:scale-[0.98]"
@@ -523,6 +524,7 @@ export function WizardStep3Actions({
                           animStepDelta: activeWizard.animStepDelta ?? 1,
                           animFrameNumber: activeWizard.animFrameNumber ?? 1,
                           animProgressPercent: activeWizard.animProgressPercent ?? 50,
+                          animSpeedMultiplier: activeWizard.animSpeedMultiplier ?? 1,
                         })
                       }
                       className="w-full p-3.5 bg-white hover:bg-violet-50/70 border-2 border-slate-200 hover:border-violet-500 rounded-2xl flex items-center gap-3 text-left cursor-pointer transition-all shadow-xs hover:shadow-md group active:scale-[0.98]"
@@ -724,6 +726,7 @@ export function WizardStep3Actions({
                           animStepDelta: activeWizard.animStepDelta ?? 1,
                           animFrameNumber: activeWizard.animFrameNumber ?? 1,
                           animProgressPercent: activeWizard.animProgressPercent ?? 50,
+                          animSpeedMultiplier: activeWizard.animSpeedMultiplier ?? 1,
                         });
                       }}
                       className="w-full p-3.5 bg-white hover:bg-violet-50/70 border-2 border-slate-200 hover:border-violet-500 rounded-2xl flex items-center gap-3 text-left cursor-pointer transition-all shadow-xs hover:shadow-md group active:scale-[0.98]"
@@ -1283,6 +1286,7 @@ export function WizardStep3Actions({
                         animStepDelta: activeWizard.animStepDelta ?? 1,
                         animFrameNumber: activeWizard.animFrameNumber ?? 1,
                         animProgressPercent: activeWizard.animProgressPercent ?? 50,
+                        animSpeedMultiplier: activeWizard.animSpeedMultiplier ?? 1,
                       });
                     }}
                     className="w-full p-3.5 bg-white hover:bg-violet-50/70 border-2 border-slate-200 hover:border-violet-500 rounded-2xl flex items-center gap-3 text-left cursor-pointer transition-all shadow-xs hover:shadow-md group active:scale-[0.98]"

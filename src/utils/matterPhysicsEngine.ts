@@ -153,6 +153,12 @@ import {
   stepDrivenAnimationEntity,
   applyManualAnimationControl,
 } from './physics/drivenAnimationSolver';
+import {
+  AdvancedTimelineRuntimeState,
+  createInitialAdvancedTimelineRuntime,
+  stepAdvancedTimelinePlayback,
+  applyAdvancedTimelineRuleControl,
+} from './physics/advancedTimelineSolver';
 
 export { getEffectiveBehaviors, isEntityDraggable, resolvePlayEntityDraggable };
 
@@ -531,6 +537,7 @@ const debugSnapMagnets = new Map<
   }
 >();
 const drivenAnimationStates = new Map<string, DrivenAnimationRuntimeState>();
+const advancedTimelineStates = new Map<string, AdvancedTimelineRuntimeState>();
 const prevDrivenPositions = new Map<string, Position>();
 const debugDrivenAnimLinks = new Map<
   string,
@@ -729,23 +736,80 @@ export function unsnapEntityRuntime(
 }
 
 /**
- * Pilote manuellement la frame ou progression d'une entité depuis une action RuleBook (`control_animation`).
+ * Pilote manuellement la frame, la progression ou la lecture (Play/Pause/Vitesse) d'une entité
+ * depuis une action RuleBook (`control_animation`), pour Timeline Easy et Timeline Avancée.
  */
 export function controlEntityAnimationRuntime(params: {
   entity: Entity;
-  mode: 'set_frame' | 'step_frame' | 'set_progress' | 'reset';
+  mode: 'set_frame' | 'step_frame' | 'set_progress' | 'reset' | 'play' | 'pause' | 'set_speed';
   frameNumber?: number;
   stepDelta?: number;
   progressPercent?: number;
   loop?: boolean;
-}): { frameIndex: number; progress01: number } {
-  const { entity, mode, frameNumber, stepDelta, progressPercent, loop } = params;
+  speedMultiplier?: number;
+}): { frameIndex: number; progress01: number; timeSec?: number; isPlaying?: boolean } {
+  const { entity, mode, frameNumber, stepDelta, progressPercent, loop, speedMultiplier } = params;
   const curState = entity.states[entity.currentStateId];
   const frameCount = curState?.frames?.length ?? 0;
   const effBehaviors = getEffectiveBehaviors(entity, curState);
   const hasDrivenBehavior = effBehaviors.some(
     (b) => b.type === 'driven_animation' && b.enabled !== false
   );
+
+  // Cas Timeline Avancée : pilotage continu par temps / keyframes / play / pause / vitesse
+  if (curState?.animationMode === 'advanced' && curState.advancedTimeline) {
+    const timeline = curState.advancedTimeline;
+    const duration = Math.max(0.1, timeline.durationSec || 2);
+    const prevAdv =
+      advancedTimelineStates.get(entity.id) ||
+      createInitialAdvancedTimelineRuntime(entity.currentStateId, timeline);
+    const nextAdv = applyAdvancedTimelineRuleControl({
+      runtime: prevAdv,
+      timeline,
+      currentStateId: entity.currentStateId,
+      mode,
+      frameNumber,
+      stepDelta,
+      progressPercent,
+      loop,
+      speedMultiplier,
+    });
+    advancedTimelineStates.set(entity.id, nextAdv);
+
+    if (
+      hasDrivenBehavior &&
+      (mode === 'reset' || mode === 'set_progress' || mode === 'set_frame' || mode === 'step_frame')
+    ) {
+      const prevDriven =
+        drivenAnimationStates.get(entity.id) ||
+        createInitialDrivenAnimationRuntime(entity.currentStateId);
+      const pct = (nextAdv.timeSec / duration) * 100;
+      const syncedDriven = applyManualAnimationControl({
+        runtime: prevDriven,
+        currentStateId: entity.currentStateId,
+        frameCount: Math.max(2, frameCount),
+        hasDrivenBehavior: true,
+        mode: mode === 'reset' ? 'reset' : 'set_progress',
+        progressPercent: pct,
+      });
+      drivenAnimationStates.set(entity.id, syncedDriven.nextRuntime);
+    }
+
+    return {
+      frameIndex: entity.runtimeAnimFrameIndex ?? 0,
+      progress01: nextAdv.timeSec / duration,
+      timeSec: nextAdv.timeSec,
+      isPlaying: nextAdv.isPlaying,
+    };
+  }
+
+  // Fallback propre pour Timeline Easy si une règle appelle play/pause/set_speed
+  if (mode === 'play' || mode === 'pause' || mode === 'set_speed') {
+    const curFrame = entity.runtimeAnimFrameIndex ?? 0;
+    const progress01 = frameCount > 1 ? curFrame / (frameCount - 1) : 0;
+    return { frameIndex: curFrame, progress01 };
+  }
+
   const prevRt =
     drivenAnimationStates.get(entity.id) ||
     createInitialDrivenAnimationRuntime(entity.currentStateId);
@@ -1294,6 +1358,7 @@ export function resetMatterPhysicsRuntime() {
   debugSnapLinks.clear();
   debugSnapMagnets.clear();
   drivenAnimationStates.clear();
+  advancedTimelineStates.clear();
   prevDrivenPositions.clear();
   debugDrivenAnimLinks.clear();
   nextNegativeGroupId = -100;
@@ -1533,6 +1598,7 @@ export interface PhysicsTickResult {
       runtimeScaleY?: number;
       runtimePivot?: EntityPivot | null;
       runtimeAnimFrameIndex?: number | null;
+      runtimeAnimTimeSec?: number | null;
       runtimeAnimScale?: number;
       runtimeAnimRotation?: number;
       runtimeAnimOpacity?: number;
@@ -1930,6 +1996,7 @@ function ensurePhysicsWorld(
       debugSnapLinks.delete(id);
       debugSnapMagnets.delete(id);
       drivenAnimationStates.delete(id);
+      advancedTimelineStates.delete(id);
       prevDrivenPositions.delete(id);
       debugDrivenAnimLinks.delete(id);
     }
@@ -6636,6 +6703,9 @@ export function stepMatterPhysics(params: {
       | undefined;
     const curFrameCount = currentState?.frames?.length ?? 0;
     const existingDrivenRt = drivenAnimationStates.get(entity.id);
+    const isAdvancedStateNow =
+      currentState?.animationMode === 'advanced' && Boolean(currentState.advancedTimeline);
+    let drivenProgressForAdvanced: number | null = null;
 
     if (drivenBeh && drivenBeh.enabled !== false) {
       const rtState =
@@ -6951,6 +7021,9 @@ export function stepMatterPhysics(params: {
       });
       stepOut.nextRuntime.lastContactPos = nextLastContactPos;
       drivenAnimationStates.set(entity.id, stepOut.nextRuntime);
+      if (drivenBeh.driveFlipbook !== false) {
+        drivenProgressForAdvanced = stepOut.effectiveProgress;
+      }
 
       debugDrivenAnimLinks.set(entity.id, {
         targetPoint: linkTargetPt,
@@ -6962,7 +7035,7 @@ export function stepMatterPhysics(params: {
 
       const patchTarget = updatedTransforms[entity.id] || {};
       let hasAnimPatch = false;
-      if (stepOut.frameIndex !== undefined && curFrameCount > 1) {
+      if (!isAdvancedStateNow && stepOut.frameIndex !== undefined && curFrameCount > 1) {
         if (entity.runtimeAnimFrameIndex !== stepOut.frameIndex) {
           patchTarget.runtimeAnimFrameIndex = stepOut.frameIndex;
           hasAnimPatch = true;
@@ -7049,7 +7122,7 @@ export function stepMatterPhysics(params: {
             runtimeAnimFrameIndex: null,
           };
         }
-      } else if (curFrameCount > 1) {
+      } else if (!isAdvancedStateNow && curFrameCount > 1) {
         const pinned = Math.max(0, Math.min(curFrameCount - 1, existingDrivenRt.manualPinnedFrame));
         if (entity.runtimeAnimFrameIndex !== pinned) {
           updatedTransforms[entity.id] = {
@@ -7071,6 +7144,40 @@ export function stepMatterPhysics(params: {
         ...((entity.runtimeAnimRotation ?? 0) !== 0 ? { runtimeAnimRotation: 0 } : {}),
         ...((entity.runtimeAnimOpacity ?? 1) !== 1 ? { runtimeAnimOpacity: 1 } : {}),
       };
+    }
+
+    // Cas 4c : Lecture / Scrubbing de la Timeline Avancée (calques animés intra-état)
+    if (isAdvancedStateNow && currentState?.advancedTimeline) {
+      const timeline = currentState.advancedTimeline;
+      const prevAdvRt =
+        advancedTimelineStates.get(entity.id) ||
+        createInitialAdvancedTimelineRuntime(entity.currentStateId, timeline);
+      const nextAdvRt = stepAdvancedTimelinePlayback({
+        runtime: prevAdvRt,
+        timeline,
+        currentStateId: entity.currentStateId,
+        dt,
+        drivenProgress01: drivenProgressForAdvanced,
+      });
+      advancedTimelineStates.set(entity.id, nextAdvRt);
+      const roundedTime = Math.round(nextAdvRt.timeSec * 1000) / 1000;
+      if (
+        entity.runtimeAnimTimeSec === undefined ||
+        Math.abs(entity.runtimeAnimTimeSec - roundedTime) > 0.002
+      ) {
+        updatedTransforms[entity.id] = {
+          ...(updatedTransforms[entity.id] || {}),
+          runtimeAnimTimeSec: roundedTime,
+        };
+      }
+    } else {
+      advancedTimelineStates.delete(entity.id);
+      if (entity.runtimeAnimTimeSec !== undefined) {
+        updatedTransforms[entity.id] = {
+          ...(updatedTransforms[entity.id] || {}),
+          runtimeAnimTimeSec: null,
+        };
+      }
     }
 
     const lockStateByDeath = Boolean(

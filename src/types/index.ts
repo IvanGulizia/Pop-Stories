@@ -867,6 +867,39 @@ export type BehaviorOverride = {
 };
 
 export type AnimationLoopMode = 'loop' | 'ping_pong' | 'once';
+export type StateAnimationMode = 'easy' | 'advanced';
+export type LayerKeyframeEasing = 'linear' | 'ease_in' | 'ease_out' | 'ease_in_out' | 'hold';
+
+export interface LayerKeyframe {
+  id: string;
+  timeSec: number;
+  easing?: LayerKeyframeEasing;
+  x: number;
+  y: number;
+  rotation: number;
+  scaleX: number;
+  scaleY: number;
+  pivot: EntityPivot;
+  opacity: number;
+  overrideStrokeColor?: boolean;
+  strokeColor?: string;
+  overrideFillColor?: boolean;
+  fillColor?: string;
+  strokeWidthScale?: number;
+}
+
+export interface LayerKeyframeTrack {
+  layerId: string;
+  keyframes: LayerKeyframe[];
+}
+
+export interface StateAdvancedTimeline {
+  durationSec: number;
+  loopMode: AnimationLoopMode;
+  autoPlay: boolean;
+  playbackSpeed?: number;
+  tracks: LayerKeyframeTrack[];
+}
 
 export interface AnimationFrame {
   id: string;
@@ -895,10 +928,14 @@ export interface EntityState {
   vectorPaths?: VectorPath[];
   drawingLayers?: DrawingLayer[];
   drawingDataUrl?: string;
+  // Mode d'animation de l'état ('easy' Flipbook par défaut, 'advanced' Timeline par calques)
+  animationMode?: StateAnimationMode;
   // Flipbook animation frames per state (frame 0 synchronisé avec vectorPaths / drawingLayers)
   frames?: AnimationFrame[];
   frameRate?: number;
   animationLoop?: AnimationLoopMode;
+  // Timeline avancée intra-état (keyframes par calque)
+  advancedTimeline?: StateAdvancedTimeline;
   // Overrides de comportements par état
   behaviorOverrides?: Record<string, BehaviorOverride>;
   // Override optionnel des paramètres d'attachement / joint physique pour cet état
@@ -984,6 +1021,7 @@ export interface Entity {
   runtimeScaleY?: number;      // Squash & stretch vertical transitoire en mode Play
   runtimePivot?: EntityPivot;  // Pivot effectif temporaire (ex: jiggle pivotOverride) en mode Play
   runtimeAnimFrameIndex?: number; // Index frame Flipbook piloté par Animation Pilotée / RuleBook en Play
+  runtimeAnimTimeSec?: number;    // Instant courant (s) de la Timeline Avancée intra-état en Play
   runtimeAnimScale?: number;      // Multiplicateur d'échelle animé par Animation Pilotée en Play
   runtimeAnimRotation?: number;   // Rotation additive (°) animée par Animation Pilotée en Play
   runtimeAnimOpacity?: number;    // Opacité (0..1) animée par Animation Pilotée en Play
@@ -1419,12 +1457,13 @@ export interface RuleAction {
   unsnapImpulseAngle?: number;
   unsnapCooldownSec?: number;
 
-  // Champs pour 'control_animation' (Piloter l'animation / frame Flipbook)
-  animControlMode?: 'set_frame' | 'step_frame' | 'set_progress' | 'reset';
+  // Champs pour 'control_animation' (Piloter l'animation Flipbook ou Timeline Avancée)
+  animControlMode?: 'set_frame' | 'step_frame' | 'set_progress' | 'reset' | 'play' | 'pause' | 'set_speed';
   animFrameNumber?: number;
   animStepDelta?: number;
   animProgressPercent?: number;
   animLoopOnStep?: boolean;
+  animSpeedMultiplier?: number;
 }
 
 export interface DynamicRule {

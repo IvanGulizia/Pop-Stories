@@ -5,6 +5,7 @@ import {
   Paintbrush,
   X,
   Film,
+  Layers,
   Undo2,
   Redo2,
   RotateCcw,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import { FlipbookPreviewModal } from './timeline/FlipbookPreviewModal';
 import { FlipbookTimelineDock, reorderFramesWithActiveIndex } from './timeline/FlipbookTimelineDock';
+import { AdvancedTimelineDock } from './timeline/AdvancedTimelineDock';
 import {
   DrawingCanvas,
   OnionStateOption,
@@ -28,7 +30,23 @@ import {
   AnimationFrame,
   AnimationLoopMode,
   EntityPivot,
+  StateAnimationMode,
+  StateAdvancedTimeline,
+  LayerKeyframe,
 } from '../types';
+import {
+  KEYFRAME_TIME_SNAP_TOLERANCE_SEC,
+  createDefaultAdvancedTimeline,
+  createInitialAdvancedTimelineRuntime,
+  deleteLayerKeyframe,
+  evaluateAdvancedTimelineAtTime,
+  moveLayerKeyframe,
+  normalizeAdvancedTimeline,
+  stepAdvancedTimelinePlayback,
+  upsertLayerKeyframe,
+  EvaluatedLayerPose,
+  resolveDefaultLayerPivot,
+} from '../utils/physics/advancedTimelineSolver';
 
 interface FullScreenDrawingModalProps {
   mode?: 'edit' | 'create';
@@ -45,6 +63,8 @@ interface FullScreenDrawingModalProps {
   initialFrames?: AnimationFrame[];
   initialFrameRate?: number;
   initialAnimationLoop?: AnimationLoopMode;
+  initialAnimationMode?: StateAnimationMode;
+  initialAdvancedTimeline?: StateAdvancedTimeline;
   enableFlipbook?: boolean;
   initialColliderType?: ColliderType;
   initialColliderBounds?: ColliderBounds;
@@ -75,6 +95,8 @@ interface FullScreenDrawingModalProps {
       frames?: AnimationFrame[];
       frameRate?: number;
       animationLoop?: AnimationLoopMode;
+      animationMode?: StateAnimationMode;
+      advancedTimeline?: StateAdvancedTimeline;
     },
     pivotData?: {
       pivot: EntityPivot;
@@ -107,6 +129,8 @@ export function FullScreenDrawingModal({
   initialFrames,
   initialFrameRate = 8,
   initialAnimationLoop = 'loop',
+  initialAnimationMode = 'easy',
+  initialAdvancedTimeline,
   enableFlipbook = true,
   initialColliderType = 'box',
   initialColliderBounds,
@@ -142,8 +166,49 @@ export function FullScreenDrawingModal({
   const [activeFrameIndex, setActiveFrameIndex] = useState<number>(0);
   const [frameRate, setFrameRate] = useState<number>(Math.max(1, Math.min(24, initialFrameRate || 8)));
   const [animationLoop, setAnimationLoop] = useState<AnimationLoopMode>(initialAnimationLoop || 'loop');
+  const [animationMode, setAnimationMode] = useState<StateAnimationMode>(initialAnimationMode || 'easy');
   const [isPlayingPreview, setIsPlayingPreview] = useState<boolean>(false);
   const [previewFrameIndex, setPreviewFrameIndex] = useState<number>(0);
+
+  // État Timeline Avancée (calques animés par keyframes)
+  const [advancedTimeline, setAdvancedTimeline] = useState<StateAdvancedTimeline>(() => {
+    const baseLayers =
+      initialLayers && initialLayers.length > 0
+        ? initialLayers
+        : [{ id: 'layer-1', name: 'Calque 1', visible: true, locked: false, opacity: 1 }];
+    return initialAdvancedTimeline
+      ? normalizeAdvancedTimeline(initialAdvancedTimeline)
+      : createDefaultAdvancedTimeline(baseLayers);
+  });
+  const [playheadTimeSec, setPlayheadTimeSec] = useState<number>(0);
+  const [autoKeyEnabled, setAutoKeyEnabled] = useState<boolean>(true);
+  const [activeLayerId, setActiveLayerId] = useState<string>(
+    () => (initialLayers && initialLayers[0]?.id) || 'layer-1'
+  );
+  const [draftPoseOverride, setDraftPoseOverride] = useState<{
+    layerId: string;
+    timeSec: number;
+    patch: Partial<LayerKeyframe>;
+  } | null>(null);
+
+  // Historique Undo / Redo dédié aux keyframes Timeline Avancée
+  const [advUndoStack, setAdvUndoStack] = useState<StateAdvancedTimeline[]>([]);
+  const [advRedoStack, setAdvRedoStack] = useState<StateAdvancedTimeline[]>([]);
+  const advTimelineRef = useRef<StateAdvancedTimeline>(advancedTimeline);
+  advTimelineRef.current = advancedTimeline;
+
+  const commitAdvancedTimeline = useCallback(
+    (next: StateAdvancedTimeline, recordHistory = true) => {
+      const normalized = normalizeAdvancedTimeline(next);
+      if (recordHistory) {
+        setAdvUndoStack((prev) => [...prev.slice(-39), advTimelineRef.current]);
+        setAdvRedoStack([]);
+      }
+      advTimelineRef.current = normalized;
+      setAdvancedTimeline(normalized);
+    },
+    []
+  );
 
   const [currentDataUrl, setCurrentDataUrl] = useState<string | undefined>(undefined);
   const [currentColliderType, setCurrentColliderType] = useState<ColliderType>(
@@ -181,25 +246,92 @@ export function FullScreenDrawingModal({
 
   const frameCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
-  const safeActiveIdx = Math.max(0, Math.min(activeFrameIndex, frames.length - 1));
+  const safeActiveIdx =
+    animationMode === 'advanced' ? 0 : Math.max(0, Math.min(activeFrameIndex, frames.length - 1));
   const activeFrame = frames[safeActiveIdx] || frames[0];
   const framesRef = useRef<AnimationFrame[]>(frames);
   framesRef.current = frames;
   const activeFrameIdRef = useRef<string>(activeFrame?.id || 'frame_1');
   activeFrameIdRef.current = activeFrame?.id || 'frame_1';
 
+  const activeLayersList: DrawingLayer[] = useMemo(() => {
+    const l = activeFrame?.drawingLayers;
+    return l && l.length > 0
+      ? l
+      : [{ id: 'layer-1', name: 'Calque 1', visible: true, locked: false, opacity: 1 }];
+  }, [activeFrame?.drawingLayers]);
+
+  // Assurer que activeLayerId pointe toujours vers un calque existant
+  useEffect(() => {
+    if (!activeLayersList.some((l) => l.id === activeLayerId)) {
+      setActiveLayerId(activeLayersList[0]?.id || 'layer-1');
+    }
+  }, [activeLayersList, activeLayerId]);
+
+  // Poses évaluées de la Timeline Avancée + surcharge de drag en temps réel
+  const evaluatedAdvancedPoses = useMemo<Record<string, EvaluatedLayerPose> | null>(() => {
+    if (!enableFlipbook || animationMode !== 'advanced') return null;
+    const base = evaluateAdvancedTimelineAtTime({
+      timeline: advancedTimeline,
+      layers: activeLayersList,
+      paths: activeFrame?.vectorPaths,
+      timeSec: playheadTimeSec,
+    });
+    if (
+      draftPoseOverride &&
+      Math.abs(draftPoseOverride.timeSec - playheadTimeSec) <= KEYFRAME_TIME_SNAP_TOLERANCE_SEC
+    ) {
+      const target = base[draftPoseOverride.layerId];
+      if (target) {
+        base[draftPoseOverride.layerId] = {
+          ...target,
+          ...draftPoseOverride.patch,
+          pivot: draftPoseOverride.patch.pivot
+            ? { ...draftPoseOverride.patch.pivot }
+            : target.pivot,
+        };
+      }
+    }
+    return base;
+  }, [
+    enableFlipbook,
+    animationMode,
+    advancedTimeline,
+    activeLayersList,
+    activeFrame?.vectorPaths,
+    playheadTimeSec,
+    draftPoseOverride,
+  ]);
+
+  const activeKeyframeEasing = useMemo(() => {
+    const tr = advancedTimeline.tracks.find((t) => t.layerId === activeLayerId);
+    if (!tr || tr.keyframes.length === 0) return undefined;
+    const exact = tr.keyframes.find(
+      (k) => Math.abs(k.timeSec - playheadTimeSec) <= KEYFRAME_TIME_SNAP_TOLERANCE_SEC
+    );
+    if (exact) return exact.easing;
+    const prev = [...tr.keyframes]
+      .filter((k) => k.timeSec <= playheadTimeSec)
+      .sort((a, b) => b.timeSec - a.timeSec)[0];
+    return prev?.easing;
+  }, [advancedTimeline.tracks, activeLayerId, playheadTimeSec]);
+
   // Auto-scroll la carte active dans la timeline Easy
   useEffect(() => {
-    if (!enableFlipbook) return;
+    if (!enableFlipbook || animationMode !== 'easy') return;
     const el = frameCardRefs.current[activeFrame?.id];
     el?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
-  }, [activeFrame?.id, enableFlipbook]);
+  }, [activeFrame?.id, enableFlipbook, animationMode]);
 
-  // Raccourcis navigation rapide entre frames (Alt+Flèche gauche/droite)
+  // Raccourcis navigation rapide entre frames (Alt+Flèche gauche/droite) en mode Easy
   useEffect(() => {
-    if (!enableFlipbook) return;
+    if (!enableFlipbook || animationMode !== 'easy') return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
         return;
       }
       if (e.altKey && e.key === 'ArrowLeft') {
@@ -214,11 +346,11 @@ export function FullScreenDrawingModal({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [enableFlipbook, frames.length]);
+  }, [enableFlipbook, animationMode, frames.length]);
 
-  // Lecture aperçu du Flipbook en direct
+  // Lecture aperçu du Flipbook en direct (mode Easy)
   useEffect(() => {
-    if (!isPlayingPreview || frames.length <= 1) return;
+    if (animationMode !== 'easy' || !isPlayingPreview || frames.length <= 1) return;
     let idx = safeActiveIdx;
     let dir: 1 | -1 = 1;
     setPreviewFrameIndex(idx);
@@ -250,7 +382,43 @@ export function FullScreenDrawingModal({
     }, intervalMs);
 
     return () => window.clearInterval(timer);
-  }, [isPlayingPreview, frames.length, frameRate, animationLoop, safeActiveIdx]);
+  }, [animationMode, isPlayingPreview, frames.length, frameRate, animationLoop, safeActiveIdx]);
+
+  // Lecture aperçu continue sur canvas principal (mode Timeline Avancée)
+  useEffect(() => {
+    if (animationMode !== 'advanced' || !isPlayingPreview) return;
+    let rt = createInitialAdvancedTimelineRuntime('preview', {
+      ...advancedTimeline,
+      autoPlay: true,
+    });
+    rt.timeSec =
+      playheadTimeSec >= advancedTimeline.durationSec - 1e-3 &&
+      advancedTimeline.loopMode === 'once'
+        ? 0
+        : playheadTimeSec;
+    rt.isPlaying = true;
+    let lastTs = performance.now();
+    let rafId = 0;
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.08, Math.max(0.001, (now - lastTs) / 1000));
+      lastTs = now;
+      rt = stepAdvancedTimelinePlayback({
+        runtime: rt,
+        timeline: advTimelineRef.current,
+        currentStateId: 'preview',
+        dt,
+      });
+      setPlayheadTimeSec(Math.round(rt.timeSec * 1000) / 1000);
+      if (!rt.isPlaying) {
+        setIsPlayingPreview(false);
+        return;
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [animationMode, isPlayingPreview]);
 
   const handleVectorChange = useCallback((paths: VectorPath[], dataUrl?: string) => {
     const targetFrameId = activeFrameIdRef.current;
@@ -269,9 +437,171 @@ export function FullScreenDrawingModal({
     );
   }, []);
 
+  // Handlers Timeline Avancée
+  const handleSwitchAnimationMode = (nextMode: StateAnimationMode) => {
+    if (nextMode === animationMode) return;
+    setIsPlayingPreview(false);
+    setDraftPoseOverride(null);
+    if (nextMode === 'advanced') {
+      setActiveFrameIndex(0);
+      setPlayheadTimeSec(0);
+      const existingTracks = new Set(advancedTimeline.tracks.map((t) => t.layerId));
+      const baseLayers = frames[0]?.drawingLayers || activeLayersList;
+      const missingTracks = baseLayers
+        .filter((l) => !existingTracks.has(l.id))
+        .map((l) => ({ layerId: l.id, keyframes: [] }));
+      if (missingTracks.length > 0) {
+        commitAdvancedTimeline(
+          {
+            ...advancedTimeline,
+            tracks: [...advancedTimeline.tracks, ...missingTracks],
+          },
+          false
+        );
+      }
+    }
+    setAnimationMode(nextMode);
+  };
+
+  const handleLayerPoseChange = (
+    layerId: string,
+    patch: Partial<LayerKeyframe>,
+    commitHistory: boolean
+  ) => {
+    setIsPlayingPreview(false);
+    const currentPose = evaluatedAdvancedPoses?.[layerId];
+    if (!commitHistory) {
+      setDraftPoseOverride((prev) => ({
+        layerId,
+        timeSec: playheadTimeSec,
+        patch: {
+          ...(prev && prev.layerId === layerId ? prev.patch : {}),
+          ...patch,
+        },
+      }));
+      return;
+    }
+
+    const mergedPatch: Partial<LayerKeyframe> = {
+      ...(draftPoseOverride && draftPoseOverride.layerId === layerId ? draftPoseOverride.patch : {}),
+      ...patch,
+    };
+    const existingTrack = advTimelineRef.current.tracks.find((t) => t.layerId === layerId);
+    const hasExactKey = Boolean(
+      existingTrack?.keyframes.some(
+        (k) => Math.abs(k.timeSec - playheadTimeSec) <= KEYFRAME_TIME_SNAP_TOLERANCE_SEC
+      )
+    );
+
+    if (autoKeyEnabled || hasExactKey) {
+      setDraftPoseOverride(null);
+      const { nextTimeline } = upsertLayerKeyframe({
+        timeline: advTimelineRef.current,
+        layerId,
+        timeSec: playheadTimeSec,
+        patch: mergedPatch,
+        basePose: currentPose,
+      });
+      commitAdvancedTimeline(nextTimeline, true);
+    } else {
+      setDraftPoseOverride({
+        layerId,
+        timeSec: playheadTimeSec,
+        patch: mergedPatch,
+      });
+    }
+  };
+
+  const handleUpsertKeyframe = (layerId: string, timeSec = playheadTimeSec) => {
+    setIsPlayingPreview(false);
+    const currentPose = evaluatedAdvancedPoses?.[layerId];
+    const draftPatch =
+      draftPoseOverride && draftPoseOverride.layerId === layerId ? draftPoseOverride.patch : {};
+    setDraftPoseOverride(null);
+    const { nextTimeline } = upsertLayerKeyframe({
+      timeline: advTimelineRef.current,
+      layerId,
+      timeSec,
+      patch: draftPatch,
+      basePose: currentPose,
+    });
+    commitAdvancedTimeline(nextTimeline, true);
+  };
+
+  const handleDeleteKeyframe = (layerId: string, keyframeId: string) => {
+    setIsPlayingPreview(false);
+    setDraftPoseOverride(null);
+    const nextTimeline = deleteLayerKeyframe({
+      timeline: advTimelineRef.current,
+      layerId,
+      keyframeId,
+    });
+    commitAdvancedTimeline(nextTimeline, true);
+  };
+
+  const handleDeleteActiveLayerKeyframe = (layerId: string) => {
+    const tr = advTimelineRef.current.tracks.find((t) => t.layerId === layerId);
+    const exact = tr?.keyframes.find(
+      (k) => Math.abs(k.timeSec - playheadTimeSec) <= KEYFRAME_TIME_SNAP_TOLERANCE_SEC
+    );
+    if (exact) {
+      handleDeleteKeyframe(layerId, exact.id);
+    }
+  };
+
+  const handleMoveKeyframe = (
+    layerId: string,
+    keyframeId: string,
+    nextTimeSec: number,
+    commitHistory: boolean
+  ) => {
+    setIsPlayingPreview(false);
+    const nextTimeline = moveLayerKeyframe({
+      timeline: advTimelineRef.current,
+      layerId,
+      keyframeId,
+      nextTimeSec,
+    });
+    commitAdvancedTimeline(nextTimeline, commitHistory);
+  };
+
+  const handleResetLayerPose = (layerId: string) => {
+    const defaultPivot = resolveDefaultLayerPivot(
+      activeFrame?.vectorPaths,
+      layerId,
+      activeLayersList
+    );
+    handleLayerPoseChange(
+      layerId,
+      {
+        x: 0,
+        y: 0,
+        rotation: 0,
+        scaleX: 1,
+        scaleY: 1,
+        pivot: defaultPivot,
+        opacity: 1,
+        overrideStrokeColor: false,
+        overrideFillColor: false,
+        strokeWidthScale: 1,
+      },
+      true
+    );
+  };
+
+  const handleToggleLayerVisibilityFromTimeline = (layerId: string) => {
+    const baseFrame = framesRef.current[0];
+    if (!baseFrame) return;
+    const baseLayers = baseFrame.drawingLayers || activeLayersList;
+    const updated = baseLayers.map((l) => (l.id === layerId ? { ...l, visible: !l.visible } : l));
+    setFrames((prev) =>
+      prev.map((f, idx) => (idx === 0 ? { ...f, drawingLayers: updated } : f))
+    );
+  };
+
   // Pelure d'oignon automatique de la frame précédente combinée avec les autres états
   const combinedOnionStates = useMemo<OnionStateOption[]>(() => {
-    if (!enableFlipbook || safeActiveIdx === 0) return onionStates;
+    if (!enableFlipbook || animationMode !== 'easy' || safeActiveIdx === 0) return onionStates;
     const prevFrame = frames[safeActiveIdx - 1];
     if (!prevFrame || !prevFrame.vectorPaths || prevFrame.vectorPaths.length === 0) {
       return onionStates;
@@ -284,7 +614,7 @@ export function FullScreenDrawingModal({
       },
       ...onionStates,
     ];
-  }, [enableFlipbook, safeActiveIdx, frames, onionStates]);
+  }, [enableFlipbook, animationMode, safeActiveIdx, frames, onionStates]);
 
   const handleAddEmptyFrame = () => {
     setIsPlayingPreview(false);
@@ -342,7 +672,13 @@ export function FullScreenDrawingModal({
   };
 
   const handleReorderFrame = (fromIdx: number, toIdx: number) => {
-    if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= frames.length || toIdx >= frames.length) {
+    if (
+      fromIdx === toIdx ||
+      fromIdx < 0 ||
+      toIdx < 0 ||
+      fromIdx >= frames.length ||
+      toIdx >= frames.length
+    ) {
       return;
     }
     setIsPlayingPreview(false);
@@ -351,10 +687,40 @@ export function FullScreenDrawingModal({
     setActiveFrameIndex(result.activeIndex);
   };
 
+  const handleTopUndo = () => {
+    if (animationMode === 'advanced' && advUndoStack.length > 0 && !historyState.canUndo) {
+      const prev = advUndoStack[advUndoStack.length - 1];
+      setAdvUndoStack((s) => s.slice(0, -1));
+      setAdvRedoStack((s) => [...s, advTimelineRef.current]);
+      setAdvancedTimeline(prev);
+      setDraftPoseOverride(null);
+      return;
+    }
+    canvasActionsRef.current?.undo();
+  };
+
+  const handleTopRedo = () => {
+    if (animationMode === 'advanced' && advRedoStack.length > 0) {
+      const next = advRedoStack[advRedoStack.length - 1];
+      setAdvRedoStack((s) => s.slice(0, -1));
+      setAdvUndoStack((s) => [...s, advTimelineRef.current]);
+      setAdvancedTimeline(next);
+      setDraftPoseOverride(null);
+      return;
+    }
+    canvasActionsRef.current?.redo();
+  };
+
+  const canTopUndo =
+    historyState.canUndo || (animationMode === 'advanced' && advUndoStack.length > 0);
+  const canTopRedo =
+    historyState.canRedo || (animationMode === 'advanced' && advRedoStack.length > 0);
+
   const handleSaveClick = () => {
     const primaryFrame = frames[0] || activeFrame;
     const primaryPaths = primaryFrame?.vectorPaths || [];
     const primaryLayers = primaryFrame?.drawingLayers;
+    const hasAdvKeys = advancedTimeline.tracks.some((t) => t.keyframes.length > 0);
     onSave(
       primaryPaths,
       currentDataUrl,
@@ -369,6 +735,11 @@ export function FullScreenDrawingModal({
             frames: frames.length > 1 ? frames : undefined,
             frameRate,
             animationLoop,
+            animationMode,
+            advancedTimeline:
+              animationMode === 'advanced' || hasAdvKeys
+                ? normalizeAdvancedTimeline(advancedTimeline)
+                : undefined,
           }
         : undefined,
       enablePivotEditing && !isCursorMode
@@ -381,7 +752,12 @@ export function FullScreenDrawingModal({
   };
 
   const isCreateMode = mode === 'create';
-  const resolvedSaveLabel = saveButtonLabel || (isCreateMode ? 'Ajouter à la scène' : 'Enregistrer le dessin');
+  const resolvedSaveLabel =
+    saveButtonLabel || (isCreateMode ? 'Ajouter à la scène' : 'Enregistrer le dessin');
+  const totalAdvKeys = useMemo(
+    () => advancedTimeline.tracks.reduce((sum, tr) => sum + tr.keyframes.length, 0),
+    [advancedTimeline.tracks]
+  );
 
   return createPortal(
     <div
@@ -425,10 +801,16 @@ export function FullScreenDrawingModal({
                     />
                   </div>
                 )}
-                {enableFlipbook && frames.length > 1 && (
-                  <span className="text-[11px] font-bold text-violet-700 bg-violet-100 border border-violet-200 px-2 py-0.5 rounded-lg flex items-center gap-1 shrink-0">
+                {enableFlipbook && animationMode === 'easy' && frames.length > 1 && (
+                  <span className="text-[11px] font-mono tabular-nums font-bold text-violet-700 bg-violet-100 border border-violet-200 px-2 py-0.5 rounded-lg flex items-center gap-1 shrink-0">
                     <Film className="w-3 h-3" />
                     F{safeActiveIdx + 1}/{frames.length}
+                  </span>
+                )}
+                {enableFlipbook && animationMode === 'advanced' && (
+                  <span className="text-[11px] font-mono tabular-nums font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-lg flex items-center gap-1 shrink-0">
+                    <Layers className="w-3 h-3" />
+                    {totalAdvKeys} clé{totalAdvKeys > 1 ? 's' : ''} · {advancedTimeline.durationSec.toFixed(1)}s
                   </span>
                 )}
               </div>
@@ -466,10 +848,16 @@ export function FullScreenDrawingModal({
                       </span>
                     </button>
                   )}
-                  {enableFlipbook && frames.length > 1 && (
-                    <span className="text-[11px] font-bold text-violet-700 bg-violet-100 border border-violet-200 px-2 py-0.5 rounded-lg flex items-center gap-1">
+                  {enableFlipbook && animationMode === 'easy' && frames.length > 1 && (
+                    <span className="text-[11px] font-mono tabular-nums font-bold text-violet-700 bg-violet-100 border border-violet-200 px-2 py-0.5 rounded-lg flex items-center gap-1">
                       <Film className="w-3 h-3" />
                       Frame {safeActiveIdx + 1}/{frames.length}
+                    </span>
+                  )}
+                  {enableFlipbook && animationMode === 'advanced' && (
+                    <span className="text-[11px] font-mono tabular-nums font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-lg flex items-center gap-1">
+                      <Layers className="w-3 h-3" />
+                      Timeline · {totalAdvKeys} clé{totalAdvKeys > 1 ? 's' : ''}
                     </span>
                   )}
                 </div>
@@ -482,20 +870,20 @@ export function FullScreenDrawingModal({
           <div className="flex items-center gap-1.5 bg-slate-100/80 p-1 rounded-xl border border-slate-200 shrink-0">
             <button
               type="button"
-              onClick={() => canvasActionsRef.current?.undo()}
-              disabled={!historyState.canUndo}
+              onClick={handleTopUndo}
+              disabled={!canTopUndo}
               className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 disabled:opacity-35 disabled:cursor-not-allowed flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 shadow-2xs"
-              title="Annuler le dernier tracé (Cmd/Ctrl+Z)"
+              title="Annuler la dernière modification"
             >
               <Undo2 className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Annuler</span>
             </button>
             <button
               type="button"
-              onClick={() => canvasActionsRef.current?.redo()}
-              disabled={!historyState.canRedo}
+              onClick={handleTopRedo}
+              disabled={!canTopRedo}
               className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 disabled:opacity-35 disabled:cursor-not-allowed flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 shadow-2xs"
-              title="Rétablir le tracé annulé (Cmd/Ctrl+Shift+Z)"
+              title="Rétablir la modification annulée"
             >
               <Redo2 className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Rétablir</span>
@@ -505,7 +893,7 @@ export function FullScreenDrawingModal({
               onClick={() => canvasActionsRef.current?.clear()}
               disabled={historyState.pathCount === 0}
               className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 disabled:opacity-35 disabled:cursor-not-allowed flex items-center gap-1.5 transition-all cursor-pointer active:scale-95"
-              title="Vider la frame active"
+              title="Vider le dessin actif"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span className="hidden md:inline">Vider</span>
@@ -555,7 +943,7 @@ export function FullScreenDrawingModal({
             onOverrideColliderChange={(ovr) => setCurrentOverrideCollider(ovr)}
             initialStrokeColor="#000000"
             onionStates={combinedOnionStates}
-            currentEditingStateName={isCreateMode ? (entityName || 'Nouvel objet') : stateName}
+            currentEditingStateName={isCreateMode ? entityName || 'Nouvel objet' : stateName}
             onVectorChange={handleVectorChange}
             onColliderChange={(type, bounds) => {
               setCurrentColliderType(type);
@@ -578,10 +966,22 @@ export function FullScreenDrawingModal({
             actionsRef={canvasActionsRef}
             onHistoryStateChange={handleHistoryStateChange}
             hideTopHistoryButtons={true}
+            isAdvancedTimelineMode={enableFlipbook && animationMode === 'advanced'}
+            advancedLayerPoses={evaluatedAdvancedPoses}
+            playheadTimeSec={playheadTimeSec}
+            autoKeyEnabled={autoKeyEnabled}
+            isPlayingPreview={animationMode === 'advanced' && isPlayingPreview}
+            activeLayerIdExternal={activeLayerId}
+            activeKeyframeEasing={activeKeyframeEasing}
+            onActiveLayerChange={setActiveLayerId}
+            onLayerPoseChange={handleLayerPoseChange}
+            onUpsertLayerKeyframe={(lid) => handleUpsertKeyframe(lid)}
+            onDeleteActiveLayerKeyframe={handleDeleteActiveLayerKeyframe}
+            onResetLayerPose={handleResetLayerPose}
           />
 
-          {/* Aperçu Animé Live du Flipbook en cours de lecture */}
-          {isPlayingPreview && frames.length > 1 && (
+          {/* Aperçu Animé Live du Flipbook en mode Easy */}
+          {animationMode === 'easy' && isPlayingPreview && frames.length > 1 && (
             <FlipbookPreviewModal
               frames={frames}
               previewFrameIndex={previewFrameIndex}
@@ -591,8 +991,8 @@ export function FullScreenDrawingModal({
           )}
         </div>
 
-        {/* Timeline Easy Ergonomique (Frame par Frame) */}
-        {enableFlipbook && (
+        {/* Timeline Bas d'écran : Switch transparent entre Timeline Easy et Timeline Avancée */}
+        {enableFlipbook && animationMode === 'easy' && (
           <FlipbookTimelineDock
             frames={frames}
             safeActiveIdx={safeActiveIdx}
@@ -615,6 +1015,46 @@ export function FullScreenDrawingModal({
             onMoveFrame={handleMoveFrame}
             onReorderFrame={handleReorderFrame}
             onDeleteFrame={handleDeleteFrame}
+            animationMode={animationMode}
+            onAnimationModeChange={handleSwitchAnimationMode}
+          />
+        )}
+
+        {enableFlipbook && animationMode === 'advanced' && (
+          <AdvancedTimelineDock
+            layers={activeLayersList}
+            activeLayerId={activeLayerId}
+            timeline={advancedTimeline}
+            playheadTimeSec={playheadTimeSec}
+            isPlayingPreview={isPlayingPreview}
+            autoKeyEnabled={autoKeyEnabled}
+            onAnimationModeChange={handleSwitchAnimationMode}
+            onSelectLayer={(lid) => {
+              setActiveLayerId(lid);
+              setDraftPoseOverride(null);
+            }}
+            onToggleLayerVisibility={handleToggleLayerVisibilityFromTimeline}
+            onSeekTime={(t) => {
+              setIsPlayingPreview(false);
+              setDraftPoseOverride(null);
+              setPlayheadTimeSec(t);
+            }}
+            onTogglePlayPreview={() => {
+              setDraftPoseOverride(null);
+              setIsPlayingPreview((p) => !p);
+            }}
+            onToggleAutoKey={() => setAutoKeyEnabled((v) => !v)}
+            onUpsertKeyframe={(lid, t) => handleUpsertKeyframe(lid, t)}
+            onDeleteKeyframe={handleDeleteKeyframe}
+            onMoveKeyframe={handleMoveKeyframe}
+            onUpdateTimelineMeta={(patch) => {
+              setIsPlayingPreview(false);
+              const nextTl = { ...advTimelineRef.current, ...patch };
+              commitAdvancedTimeline(nextTl, true);
+              if (patch.durationSec !== undefined && playheadTimeSec > patch.durationSec) {
+                setPlayheadTimeSec(patch.durationSec);
+              }
+            }}
           />
         )}
       </div>

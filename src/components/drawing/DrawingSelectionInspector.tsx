@@ -1,4 +1,4 @@
-import { Copy, Trash2, Layers } from 'lucide-react';
+import { Copy, Trash2, Layers, SplitSquareHorizontal } from 'lucide-react';
 import { DrawingLayer, VectorPath } from '../../types';
 
 interface DrawingSelectionInspectorProps {
@@ -11,6 +11,7 @@ interface DrawingSelectionInspectorProps {
   onDeleteSelected: () => void;
   onCornerRadiusChange: (val: number) => void;
   onMoveSelectedToLayer: (layerId: string) => void;
+  onIsolateSelectedToNewLayer?: () => void;
 }
 
 export function DrawingSelectionInspector({
@@ -23,6 +24,7 @@ export function DrawingSelectionInspector({
   onDeleteSelected,
   onCornerRadiusChange,
   onMoveSelectedToLayer,
+  onIsolateSelectedToNewLayer,
 }: DrawingSelectionInspectorProps) {
   return (
     <div className="bg-indigo-50/70 border border-indigo-200 p-3 rounded-2xl space-y-2.5 animate-in fade-in duration-150">
@@ -69,22 +71,36 @@ export function DrawingSelectionInspector({
         </div>
       )}
 
-      {/* Déplacer vers un calque */}
-      <div className="flex items-center justify-between text-xs pt-1.5 border-t border-indigo-200/70">
-        <span className="text-[11px] font-bold text-indigo-900 flex items-center gap-1">
-          <Layers className="w-3 h-3 text-indigo-600" /> Calque :
-        </span>
-        <select
-          value={primarySelectedPath?.layerId || activeLayerId}
-          onChange={(e) => onMoveSelectedToLayer(e.target.value)}
-          className="text-[11px] font-bold bg-white border border-indigo-200 rounded-lg px-2 py-0.5 text-indigo-950 focus:outline-none cursor-pointer"
-        >
-          {layers.map((l) => (
-            <option key={l.id} value={l.id}>
-              {l.name}
-            </option>
-          ))}
-        </select>
+      {/* Déplacer ou isoler vers un calque */}
+      <div className="space-y-1.5 pt-1.5 border-t border-indigo-200/70">
+        <div className="flex items-center justify-between text-xs">
+          <span className="text-[11px] font-bold text-indigo-900 flex items-center gap-1">
+            <Layers className="w-3 h-3 text-indigo-600" /> Calque :
+          </span>
+          <select
+            value={primarySelectedPath?.layerId || activeLayerId}
+            onChange={(e) => onMoveSelectedToLayer(e.target.value)}
+            className="text-[11px] font-bold bg-white border border-indigo-200 rounded-lg px-2 py-0.5 text-indigo-950 focus:outline-none cursor-pointer"
+          >
+            {layers.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {onIsolateSelectedToNewLayer && (
+          <button
+            type="button"
+            onClick={onIsolateSelectedToNewLayer}
+            className="w-full py-1 px-2 rounded-lg bg-white hover:bg-indigo-100/70 border border-indigo-200 text-indigo-700 text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            title="Créer un nouveau calque avec la sélection (pratique pour animer un membre séparément)"
+          >
+            <SplitSquareHorizontal className="w-3 h-3" />
+            <span>Isoler vers un nouveau calque</span>
+          </button>
+        )}
       </div>
     </div>
   );

@@ -9,11 +9,12 @@ export interface ControlAnimationConfigDraft {
   targetId?: EntityId;
   targetType?: EntityType;
   targetTag?: string;
-  animControlMode?: 'set_frame' | 'step_frame' | 'set_progress' | 'reset';
+  animControlMode?: 'set_frame' | 'step_frame' | 'set_progress' | 'reset' | 'play' | 'pause' | 'set_speed';
   animFrameNumber?: number;
   animStepDelta?: number;
   animProgressPercent?: number;
   animLoopOnStep?: boolean;
+  animSpeedMultiplier?: number;
 }
 
 interface ControlAnimationConfigEditorProps {
@@ -55,8 +56,9 @@ export const ControlAnimationConfigEditor: React.FC<ControlAnimationConfigEditor
   const stepDelta = Math.round(draft.animStepDelta ?? 1);
   const progressPercent = Math.max(0, Math.min(100, draft.animProgressPercent ?? 50));
   const loopOnStep = Boolean(draft.animLoopOnStep);
+  const speedMultiplier = Math.max(0.1, Math.min(5, draft.animSpeedMultiplier ?? 1));
 
-  // Indice informatif du nombre de frames si une entité est identifiable
+  // Indice informatif du nombre de frames ou mode Timeline Avancée si une entité est identifiable
   const resolvedPreviewEntity: Entity | undefined =
     tMode === 'instance'
       ? entities[draft.targetId || firstEntityId]
@@ -67,8 +69,10 @@ export const ControlAnimationConfigEditor: React.FC<ControlAnimationConfigEditor
       : tMode === 'target'
       ? entityList.find((e) => e.type === targetType)
       : undefined;
-  const previewFrameCount =
-    resolvedPreviewEntity?.states[resolvedPreviewEntity.currentStateId]?.frames?.length ?? 0;
+  const resolvedPreviewState = resolvedPreviewEntity?.states[resolvedPreviewEntity.currentStateId];
+  const previewFrameCount = resolvedPreviewState?.frames?.length ?? 0;
+  const previewIsAdvanced = resolvedPreviewState?.animationMode === 'advanced';
+  const previewAdvDur = resolvedPreviewState?.advancedTimeline?.durationSec ?? 2;
 
   return (
     <div className="space-y-4 max-w-lg mx-auto py-2">
@@ -76,9 +80,9 @@ export const ControlAnimationConfigEditor: React.FC<ControlAnimationConfigEditor
         <div className="w-12 h-12 bg-violet-100 text-violet-700 rounded-2xl flex items-center justify-center mx-auto shadow-xs">
           <Clapperboard className="w-6 h-6" />
         </div>
-        <h4 className="text-sm font-black text-slate-800">Contrôler l&apos;animation (Frames / Cliquet)</h4>
+        <h4 className="text-sm font-black text-slate-800">Contrôler l&apos;animation (Timeline / Cliquet)</h4>
         <p className="text-xs text-slate-500">
-          Avance, saute à une frame précise ou réinitialise la progression d&apos;une animation pilotée ou flipbook.
+          Lance, mets en pause, change la vitesse ou place la tête de lecture sur une frame / progression exacte.
         </p>
       </div>
 
@@ -157,17 +161,24 @@ export const ControlAnimationConfigEditor: React.FC<ControlAnimationConfigEditor
         <div>
           <label className="text-xs font-bold text-slate-700 block mb-1.5">
             Opération sur l&apos;animation :
-            {previewFrameCount > 0 && (
+            {previewIsAdvanced ? (
+              <span className="ml-1.5 text-[10px] font-semibold text-indigo-600">
+                (Timeline Avancée · {previewAdvDur.toFixed(1)}s)
+              </span>
+            ) : previewFrameCount > 0 ? (
               <span className="ml-1.5 text-[10px] font-semibold text-violet-600">
                 ({previewFrameCount} frame{previewFrameCount > 1 ? 's' : ''} détectée{previewFrameCount > 1 ? 's' : ''})
               </span>
-            )}
+            ) : null}
           </label>
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
             {(
               [
+                { id: 'play', label: '▶️ Lire (Play)' },
+                { id: 'pause', label: '⏸️ Pause' },
+                { id: 'set_speed', label: '⏩ Vitesse (×)' },
                 { id: 'step_frame', label: '⏭️ Avancer / Reculer' },
-                { id: 'set_frame', label: '🎯 Aller à la Frame N' },
+                { id: 'set_frame', label: '🎯 Aller à Frame / Clé N' },
                 { id: 'set_progress', label: '📊 Fixer à X %' },
                 { id: 'reset', label: '⏮️ Réinitialiser (0%)' },
               ] as const
@@ -176,7 +187,7 @@ export const ControlAnimationConfigEditor: React.FC<ControlAnimationConfigEditor
                 key={opt.id}
                 type="button"
                 onClick={() => onPatch({ animControlMode: opt.id })}
-                className={`py-2 px-2.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                className={`py-2 px-2 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
                   animMode === opt.id
                     ? 'bg-violet-600 text-white border-violet-700 shadow-2xs'
                     : 'bg-white text-slate-700 border-slate-200 hover:bg-violet-50'
@@ -274,9 +285,52 @@ export const ControlAnimationConfigEditor: React.FC<ControlAnimationConfigEditor
           </div>
         )}
 
+        {animMode === 'play' && (
+          <div className="p-3 bg-violet-50/70 rounded-xl border border-violet-200 text-xs text-violet-900">
+            Lance ou reprend la lecture continue de la <strong>Timeline Avancée</strong> à partir du temps courant.
+          </div>
+        )}
+
+        {animMode === 'pause' && (
+          <div className="p-3 bg-violet-50/70 rounded-xl border border-violet-200 text-xs text-violet-900">
+            Fige la <strong>Timeline Avancée</strong> sur la pose actuelle jusqu&apos;à une nouvelle commande Play ou Scrub.
+          </div>
+        )}
+
+        {animMode === 'set_speed' && (
+          <div className="p-3 bg-white rounded-xl border border-slate-200 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-bold text-slate-700 text-xs">Multiplicateur de vitesse</span>
+              <EditableNumericValue
+                value={speedMultiplier}
+                unit="×"
+                precision={2}
+                onChange={(v) => onPatch({ animSpeedMultiplier: Math.max(0.1, Math.min(5, v)) })}
+                className="w-20 bg-slate-50 border border-slate-300 rounded-lg px-2 py-1 text-xs font-mono font-bold text-right text-slate-800"
+              />
+            </div>
+            <div className="flex items-center gap-1 justify-end">
+              {[0.25, 0.5, 1, 1.5, 2, 3].map((spd) => (
+                <button
+                  key={spd}
+                  type="button"
+                  onClick={() => onPatch({ animSpeedMultiplier: spd })}
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
+                    Math.abs(speedMultiplier - spd) < 0.05
+                      ? 'bg-violet-600 text-white border-violet-700'
+                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-violet-50'
+                  }`}
+                >
+                  ×{spd}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {animMode === 'reset' && (
           <div className="p-3 bg-violet-50/70 rounded-xl border border-violet-200 text-xs text-violet-900">
-            Remet l&apos;animation et le cliquet irréversible à <strong>0% (Frame 1)</strong> afin de pouvoir rejouer la progression depuis le début.
+            Remet l&apos;animation et le cliquet irréversible à <strong>0% (Frame / Clé 1)</strong> afin de pouvoir rejouer la progression depuis le début.
           </div>
         )}
       </div>
@@ -305,6 +359,7 @@ export const ControlAnimationConfigEditor: React.FC<ControlAnimationConfigEditor
             animStepDelta: animMode === 'step_frame' ? stepDelta : undefined,
             animProgressPercent: animMode === 'set_progress' ? progressPercent : undefined,
             animLoopOnStep: animMode === 'step_frame' ? loopOnStep : undefined,
+            animSpeedMultiplier: animMode === 'set_speed' ? speedMultiplier : undefined,
           });
         }}
         className="w-full py-3 bg-violet-600 hover:bg-violet-700 text-white font-black text-xs rounded-2xl shadow-md cursor-pointer flex items-center justify-center gap-2"

@@ -1,6 +1,16 @@
 import React, { useRef, useState, useEffect, useMemo } from 'react';
 import { RotateCcw, Undo2, Redo2 } from 'lucide-react';
-import { VectorPath, VectorPoint, VectorRect, ColliderType, ColliderBounds, DrawingLayer, EntityPivot } from '../types';
+import {
+  VectorPath,
+  VectorPoint,
+  VectorRect,
+  ColliderType,
+  ColliderBounds,
+  DrawingLayer,
+  EntityPivot,
+  LayerKeyframe,
+  LayerKeyframeEasing,
+} from '../types';
 import { applyBucketFill } from '../utils/floodFill';
 import { computeAutoColliderBoundsFromPaths } from '../utils/collider';
 import { shouldIgnorePointerForStylusOnly } from '../utils/strokeWiggle';
@@ -48,6 +58,13 @@ import {
   OnionStateOptionItem,
   ReferenceGuideOptionItem,
 } from './drawing/DrawingGuidesAndOnionSection';
+import { DrawingCanvasLayerAnimGizmo } from './drawing/DrawingCanvasLayerAnimGizmo';
+import { DrawingLayerPoseInspector } from './drawing/DrawingLayerPoseInspector';
+import {
+  EvaluatedLayerPose,
+  buildLayerSvgTransform,
+  computeLayerBoundsInViewBox,
+} from '../utils/physics/advancedTimelineSolver';
 
 export { generateRoundedRectPath, pointsToSmoothPath, pointsToPolylinePath };
 
@@ -100,6 +117,19 @@ interface DrawingCanvasProps {
   actionsRef?: React.MutableRefObject<DrawingCanvasActionsHandle | null>;
   onHistoryStateChange?: (state: DrawingCanvasHistoryState) => void;
   hideTopHistoryButtons?: boolean;
+  // Props Timeline Avancée (Animation de calques intra-état)
+  isAdvancedTimelineMode?: boolean;
+  advancedLayerPoses?: Record<string, EvaluatedLayerPose> | null;
+  playheadTimeSec?: number;
+  autoKeyEnabled?: boolean;
+  isPlayingPreview?: boolean;
+  activeLayerIdExternal?: string;
+  activeKeyframeEasing?: LayerKeyframeEasing;
+  onActiveLayerChange?: (layerId: string) => void;
+  onLayerPoseChange?: (layerId: string, patch: Partial<LayerKeyframe>, commitHistory: boolean) => void;
+  onUpsertLayerKeyframe?: (layerId: string) => void;
+  onDeleteActiveLayerKeyframe?: (layerId: string) => void;
+  onResetLayerPose?: (layerId: string) => void;
 }
 
 export const FINE_CROSSHAIR_CURSOR =
@@ -142,6 +172,18 @@ export function DrawingCanvas({
   actionsRef,
   onHistoryStateChange,
   hideTopHistoryButtons = false,
+  isAdvancedTimelineMode = false,
+  advancedLayerPoses,
+  playheadTimeSec = 0,
+  autoKeyEnabled = true,
+  isPlayingPreview = false,
+  activeLayerIdExternal,
+  activeKeyframeEasing,
+  onActiveLayerChange,
+  onLayerPoseChange,
+  onUpsertLayerKeyframe,
+  onDeleteActiveLayerKeyframe,
+  onResetLayerPose,
 }: DrawingCanvasProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const stylusOnlyDrawing = useSceneStore((s) => Boolean(s.settings?.stylusOnlyDrawing));
@@ -193,6 +235,17 @@ export function DrawingCanvas({
   const [editingLayerId, setEditingLayerId] = useState<string | null>(null);
   const [editingLayerName, setEditingLayerName] = useState<string>('');
 
+  useEffect(() => {
+    if (activeLayerIdExternal && layersRef.current.some((l) => l.id === activeLayerIdExternal)) {
+      setActiveLayerId(activeLayerIdExternal);
+    }
+  }, [activeLayerIdExternal]);
+
+  const selectActiveLayer = (nextId: string) => {
+    setActiveLayerId(nextId);
+    onActiveLayerChange?.(nextId);
+  };
+
   const handleAddLayer = () => {
     const newLayer: DrawingLayer = {
       id: `layer-${Date.now().toString(36)}`,
@@ -203,7 +256,7 @@ export function DrawingCanvas({
     };
     const updated = [newLayer, ...layersRef.current];
     commitLayers(updated);
-    setActiveLayerId(newLayer.id);
+    selectActiveLayer(newLayer.id);
     if (onLayersChangeRef.current) onLayersChangeRef.current(updated);
   };
 
@@ -240,7 +293,7 @@ export function DrawingCanvas({
     );
     commitLayers(remainingLayers);
     if (activeLayerId === layerId) {
-      setActiveLayerId(remainingLayers[0].id);
+      selectActiveLayer(remainingLayers[0].id);
     }
     updatePathsWithHistory(remainingPaths, remainingLayers);
     if (onLayersChangeRef.current) onLayersChangeRef.current(remainingLayers);
@@ -264,6 +317,25 @@ export function DrawingCanvas({
       selectedPathIds.includes(p.id) ? { ...p, layerId: targetLayerId } : p
     );
     updatePathsWithHistory(updated);
+  };
+
+  const handleIsolateSelectedToNewLayer = () => {
+    if (selectedPathIds.length === 0) return;
+    const newLayer: DrawingLayer = {
+      id: `layer-${Date.now().toString(36)}`,
+      name: `Calque ${layersRef.current.length + 1}`,
+      visible: true,
+      locked: false,
+      opacity: 1,
+    };
+    const updatedLayers = [newLayer, ...layersRef.current];
+    const updatedPaths = pathsRef.current.map((p) =>
+      selectedPathIds.includes(p.id) ? { ...p, layerId: newLayer.id } : p
+    );
+    commitLayers(updatedLayers);
+    selectActiveLayer(newLayer.id);
+    updatePathsWithHistory(updatedPaths, updatedLayers);
+    if (onLayersChangeRef.current) onLayersChangeRef.current(updatedLayers);
   };
 
   const pushHistoryState = (newPaths: VectorPath[], nextLayers: DrawingLayer[] = layersRef.current) => {
@@ -1764,23 +1836,41 @@ export function DrawingCanvas({
               const layerPaths = paths.filter(
                 (p) => (p.layerId || layers[layers.length - 1]?.id || 'layer-1') === layer.id
               );
+              const advPose = isAdvancedTimelineMode ? advancedLayerPoses?.[layer.id] : undefined;
+              const advTransform = advPose ? buildLayerSvgTransform(advPose) : undefined;
+              const layerOpacity = advPose ? advPose.opacity : layer.opacity ?? 1;
+
               return (
                 <g
                   key={layer.id}
                   id={`canvas-layer-${layer.id}`}
-                  opacity={layer.opacity ?? 1}
-                  style={{ pointerEvents: layer.locked ? 'none' : 'auto' }}
+                  opacity={layerOpacity}
+                  transform={advTransform}
+                  style={{ pointerEvents: layer.locked || isPlayingPreview ? 'none' : 'auto' }}
                 >
                   {layerPaths.map((p) => {
-                    const isSelectMode = tool === 'select' && !layer.locked;
-                    const isEraserStroke = tool === 'eraser_stroke' && !layer.locked;
+                    const isSelectMode = tool === 'select' && !layer.locked && !isPlayingPreview;
+                    const isEraserStroke = tool === 'eraser_stroke' && !layer.locked && !isPlayingPreview;
+                    const effectiveStroke =
+                      advPose?.overrideStrokeColor && advPose.strokeColor && p.stroke !== 'none'
+                        ? advPose.strokeColor
+                        : p.stroke;
+                    const effectiveFill =
+                      advPose?.overrideFillColor && advPose.fillColor && p.fill && p.fill !== 'none'
+                        ? advPose.fillColor
+                        : p.fill || 'none';
+                    const effectiveStrokeWidth =
+                      advPose && p.strokeWidth > 0
+                        ? Math.max(0.25, Math.round(p.strokeWidth * advPose.strokeWidthScale * 100) / 100)
+                        : p.strokeWidth;
+
                     return (
                       <path
                         key={p.id}
                         d={p.d}
-                        stroke={p.stroke}
-                        strokeWidth={p.strokeWidth}
-                        fill={p.fill || 'none'}
+                        stroke={effectiveStroke}
+                        strokeWidth={effectiveStrokeWidth}
+                        fill={effectiveFill}
                         strokeLinecap="round"
                         strokeLinejoin="round"
                         style={{
@@ -1797,7 +1887,7 @@ export function DrawingCanvas({
                         }`}
                         onClick={(e) => !layer.locked && handleShapeClick(p, e)}
                         onPointerDown={(e) => {
-                          if (layer.locked) return;
+                          if (layer.locked || isPlayingPreview) return;
                           if (tool === 'select') {
                             e.stopPropagation();
                             try {
@@ -1823,6 +1913,25 @@ export function DrawingCanvas({
                 </g>
               );
             })}
+
+            {/* Gizmo de pose directe du calque actif en mode Timeline Avancée */}
+            {isAdvancedTimelineMode &&
+              !isPlayingPreview &&
+              activeLayer &&
+              activeLayer.visible &&
+              !activeLayer.locked &&
+              advancedLayerPoses?.[activeLayer.id] &&
+              onLayerPoseChange && (
+                <DrawingCanvasLayerAnimGizmo
+                  layerId={activeLayer.id}
+                  bounds={computeLayerBoundsInViewBox(paths, activeLayer.id, layers)}
+                  pose={advancedLayerPoses[activeLayer.id]}
+                  getSVGCoordinates={getSVGCoordinates}
+                  onPoseChange={(patch, commitHistory) =>
+                    onLayerPoseChange(activeLayer.id, patch, commitHistory)
+                  }
+                />
+              )}
 
             {/* Tracé Freehand / Pencil en cours */}
             {isDrawing && tool === 'pencil' && currentPoints.length > 0 && (
@@ -2171,7 +2280,7 @@ export function DrawingCanvas({
             editingLayerName={editingLayerName}
             onSetEditingLayerId={setEditingLayerId}
             onSetEditingLayerName={setEditingLayerName}
-            onSelectActiveLayer={setActiveLayerId}
+            onSelectActiveLayer={selectActiveLayer}
             onAddLayer={handleAddLayer}
             onRenameLayer={handleRenameLayer}
             onToggleVisibility={handleToggleLayerVisibility}
@@ -2180,6 +2289,28 @@ export function DrawingCanvas({
             onDeleteLayer={handleDeleteLayer}
             onOpacityChange={handleLayerOpacityChange}
           />
+
+          {isAdvancedTimelineMode &&
+            activeLayer &&
+            advancedLayerPoses?.[activeLayer.id] &&
+            onLayerPoseChange && (
+              <DrawingLayerPoseInspector
+                activeLayer={activeLayer}
+                layers={layers}
+                paths={paths}
+                pose={advancedLayerPoses[activeLayer.id]}
+                playheadTimeSec={playheadTimeSec}
+                autoKeyEnabled={autoKeyEnabled}
+                isPlayingPreview={isPlayingPreview}
+                activeKeyframeEasing={activeKeyframeEasing}
+                onPoseChange={(patch, commitHistory) =>
+                  onLayerPoseChange(activeLayer.id, patch, commitHistory)
+                }
+                onUpsertKeyframe={() => onUpsertLayerKeyframe?.(activeLayer.id)}
+                onDeleteActiveKeyframe={() => onDeleteActiveLayerKeyframe?.(activeLayer.id)}
+                onResetPose={() => onResetLayerPose?.(activeLayer.id)}
+              />
+            )}
 
           {tool === 'select' && selectedPathIds.length > 0 && (
             <DrawingSelectionInspector
@@ -2195,6 +2326,7 @@ export function DrawingCanvas({
                 updateSelectedShapeProperties({ cornerRadius: val });
               }}
               onMoveSelectedToLayer={handleMoveSelectedToLayer}
+              onIsolateSelectedToNewLayer={handleIsolateSelectedToNewLayer}
             />
           )}
 

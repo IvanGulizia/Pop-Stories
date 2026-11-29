@@ -36,6 +36,8 @@ import {
   UnifiedDrawTool,
   AnimationFrame,
   AnimationLoopMode,
+  StateAnimationMode,
+  StateAdvancedTimeline,
   AutoSaveDraft,
   StateFolder,
   EntityGroup,
@@ -583,6 +585,7 @@ interface SceneState {
         runtimeScaleY?: number;
         runtimePivot?: EntityPivot | null;
         runtimeAnimFrameIndex?: number | null;
+        runtimeAnimTimeSec?: number | null;
         runtimeAnimScale?: number;
         runtimeAnimRotation?: number;
         runtimeAnimOpacity?: number;
@@ -619,6 +622,8 @@ interface SceneState {
     frames?: AnimationFrame[];
     frameRate?: number;
     animationLoop?: AnimationLoopMode;
+    animationMode?: StateAnimationMode;
+    advancedTimeline?: StateAdvancedTimeline;
   }) => void;
   duplicateCustomArchetype: (sourceType: string) => string;
   deleteCustomArchetype: (type: string) => void;
@@ -2383,12 +2388,20 @@ export const useSceneStore = create<SceneState>()((set, get) => ({
           gameScore: resetVars.score ?? 0,
         });
       } else {
-        set({
-          appMode: 'edit',
-          activeSceneTransition: null,
-          activeCollisions: {},
-          gameVariables: resetVars,
-          gameScore: resetVars.score ?? 0,
+        set((state) => {
+          const cleaned: Record<EntityId, Entity> = {};
+          Object.entries(state.entities).forEach(([id, ent]) => {
+            const { runtimeAnimTimeSec: _t, runtimeAnimFrameIndex: _f, ...rest } = ent;
+            cleaned[id] = rest as Entity;
+          });
+          return {
+            entities: cleaned,
+            appMode: 'edit',
+            activeSceneTransition: null,
+            activeCollisions: {},
+            gameVariables: resetVars,
+            gameScore: resetVars.score ?? 0,
+          };
         });
       }
     }
@@ -3424,6 +3437,15 @@ export const useSceneStore = create<SceneState>()((set, get) => ({
           modified = true;
         }
 
+        const hasAnimTimeChange =
+          transform.runtimeAnimTimeSec !== undefined &&
+          ((transform.runtimeAnimTimeSec === null && entity.runtimeAnimTimeSec !== undefined) ||
+            (transform.runtimeAnimTimeSec !== null &&
+              entity.runtimeAnimTimeSec !== transform.runtimeAnimTimeSec));
+        if (hasAnimTimeChange) {
+          modified = true;
+        }
+
         if (
           transform.runtimeAnimScale !== undefined &&
           (entity.runtimeAnimScale ?? 1) !== transform.runtimeAnimScale
@@ -3464,6 +3486,9 @@ export const useSceneStore = create<SceneState>()((set, get) => ({
             ...(transform.runtimeAnimFrameIndex !== undefined && transform.runtimeAnimFrameIndex !== null
               ? { runtimeAnimFrameIndex: transform.runtimeAnimFrameIndex }
               : {}),
+            ...(transform.runtimeAnimTimeSec !== undefined && transform.runtimeAnimTimeSec !== null
+              ? { runtimeAnimTimeSec: transform.runtimeAnimTimeSec }
+              : {}),
             ...(transform.runtimeAnimScale !== undefined ? { runtimeAnimScale: transform.runtimeAnimScale } : {}),
             ...(transform.runtimeAnimRotation !== undefined
               ? { runtimeAnimRotation: transform.runtimeAnimRotation }
@@ -3477,6 +3502,9 @@ export const useSceneStore = create<SceneState>()((set, get) => ({
           }
           if (transform.runtimeAnimFrameIndex === null) {
             delete updatedEnt.runtimeAnimFrameIndex;
+          }
+          if (transform.runtimeAnimTimeSec === null) {
+            delete updatedEnt.runtimeAnimTimeSec;
           }
           nextEntities[id] = updatedEnt;
         }
@@ -4041,6 +4069,8 @@ export const useSceneStore = create<SceneState>()((set, get) => ({
     frames,
     frameRate,
     animationLoop,
+    animationMode,
+    advancedTimeline,
   }) => {
     const cleanName = (name && name.trim()) || 'Mon Dessin';
     const slug = cleanName.toLowerCase().replace(/[^a-z0-9]/gi, '_') || 'dessin';
@@ -4057,6 +4087,9 @@ export const useSceneStore = create<SceneState>()((set, get) => ({
       : undefined;
     const clonedFrames = frames && frames.length > 0
       ? JSON.parse(JSON.stringify(frames))
+      : undefined;
+    const clonedAdvancedTimeline = advancedTimeline
+      ? JSON.parse(JSON.stringify(advancedTimeline))
       : undefined;
 
     const newEntity: Entity = {
@@ -4089,6 +4122,8 @@ export const useSceneStore = create<SceneState>()((set, get) => ({
           ...(clonedFrames ? { frames: clonedFrames } : {}),
           ...(frameRate !== undefined ? { frameRate } : {}),
           ...(animationLoop !== undefined ? { animationLoop } : {}),
+          ...(animationMode !== undefined ? { animationMode } : {}),
+          ...(clonedAdvancedTimeline ? { advancedTimeline: clonedAdvancedTimeline } : {}),
         },
       },
     };

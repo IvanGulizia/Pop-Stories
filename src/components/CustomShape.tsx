@@ -7,6 +7,8 @@ import { resolveEffectivePivot } from '../utils/physics/pivotHelpers';
 import { getEffectiveBehaviors } from '../utils/physics/behaviorResolution';
 import { buildWiggledPathVariants } from '../utils/strokeWiggle';
 import { EntitySelectionOverlay, EntitySiblingHalo } from './EntitySelectionOverlay';
+import { LayeredSvgPaths } from './timeline/LayeredSvgPaths';
+import { evaluateAdvancedTimelineAtTime } from '../utils/physics/advancedTimelineSolver';
 
 interface CustomShapeProps {
   entity: Entity;
@@ -54,16 +56,26 @@ export function CustomShape({ entity, style }: CustomShapeProps) {
     useFallbackClipPath: false,
   });
 
-  // Animation Flipbook par état en mode Play
+  // Animation par état : Easy (Flipbook) OU Timeline Avancée (calques)
   const [animFrameIndex, setAnimFrameIndex] = useState(0);
+  const isAdvancedAnimMode =
+    currentState?.animationMode === 'advanced' && Boolean(currentState?.advancedTimeline);
   const stateFrames = currentState?.frames;
-  const hasFlipbook = Boolean(stateFrames && stateFrames.length > 1);
+  const hasFlipbook = !isAdvancedAnimMode && Boolean(stateFrames && stateFrames.length > 1);
 
   const hasDrivenFrame = appMode === 'play' && entity.runtimeAnimFrameIndex !== undefined;
 
   useEffect(() => {
     setAnimFrameIndex(0);
-    if (appMode !== 'play' || !stateFrames || stateFrames.length <= 1 || hasDrivenFrame) return;
+    if (
+      appMode !== 'play' ||
+      isAdvancedAnimMode ||
+      !stateFrames ||
+      stateFrames.length <= 1 ||
+      hasDrivenFrame
+    ) {
+      return;
+    }
 
     const total = stateFrames.length;
     const fps = Math.max(1, Math.min(24, currentState.frameRate || 8));
@@ -94,7 +106,15 @@ export function CustomShape({ entity, style }: CustomShapeProps) {
     }, Math.max(35, Math.round(1000 / fps)));
 
     return () => window.clearInterval(timer);
-  }, [appMode, currentState.id, stateFrames?.length, currentState.frameRate, currentState.animationLoop, hasDrivenFrame]);
+  }, [
+    appMode,
+    isAdvancedAnimMode,
+    currentState.id,
+    stateFrames?.length,
+    currentState.frameRate,
+    currentState.animationLoop,
+    hasDrivenFrame,
+  ]);
 
   const effectiveFrameIdx = hasDrivenFrame ? (entity.runtimeAnimFrameIndex as number) : animFrameIndex;
   const activeAnimFrame =
@@ -182,6 +202,24 @@ export function CustomShape({ entity, style }: CustomShapeProps) {
     isWiggleActive && wiggleVariants && wiggleVariants.length > 0
       ? wiggleVariants[wiggleSlot % wiggleVariants.length]
       : activeVectorPaths;
+
+  const advancedLayerPoses = useMemo(() => {
+    if (!isAdvancedAnimMode || !currentState?.advancedTimeline) return null;
+    const targetTime = appMode === 'play' ? (entity.runtimeAnimTimeSec ?? 0) : 0;
+    return evaluateAdvancedTimelineAtTime({
+      timeline: currentState.advancedTimeline,
+      layers: activeDrawingLayers,
+      paths: renderedVectorPaths,
+      timeSec: targetTime,
+    });
+  }, [
+    appMode,
+    isAdvancedAnimMode,
+    currentState?.advancedTimeline,
+    entity.runtimeAnimTimeSec,
+    activeDrawingLayers,
+    renderedVectorPaths,
+  ]);
 
   const effPivot = resolveEffectivePivot(entity, currentState);
   const baseScale = currentState.scale ?? 1;
@@ -307,47 +345,11 @@ export function CustomShape({ entity, style }: CustomShapeProps) {
               viewBox="0 0 200 200"
               className="w-full h-full pointer-events-none overflow-visible"
             >
-              {(() => {
-                const layers = activeDrawingLayers;
-                const paths = renderedVectorPaths;
-                if (!layers || layers.length === 0) {
-                  return paths.map((p) => (
-                    <path
-                      key={p.id}
-                      d={p.d}
-                      stroke={p.stroke}
-                      strokeWidth={p.strokeWidth}
-                      fill={p.fill || 'none'}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  ));
-                }
-                const fallbackLayerId = layers[layers.length - 1]?.id || 'layer-1';
-                const layerIds = new Set(layers.map((l) => l.id));
-                return [...layers].reverse().map((layer) => {
-                  if (!layer.visible) return null;
-                  const layerPaths = paths.filter((p) => {
-                    const resolvedId = p.layerId && layerIds.has(p.layerId) ? p.layerId : fallbackLayerId;
-                    return resolvedId === layer.id;
-                  });
-                  return (
-                    <g key={layer.id} opacity={layer.opacity ?? 1}>
-                      {layerPaths.map((p) => (
-                        <path
-                          key={p.id}
-                          d={p.d}
-                          stroke={p.stroke}
-                          strokeWidth={p.strokeWidth}
-                          fill={p.fill || 'none'}
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      ))}
-                    </g>
-                  );
-                });
-              })()}
+              <LayeredSvgPaths
+                paths={renderedVectorPaths}
+                layers={activeDrawingLayers}
+                poses={advancedLayerPoses}
+              />
             </svg>
           </div>
         ) : (currentState?.drawingDataUrl || entity.drawingDataUrl) ? (
@@ -364,47 +366,10 @@ export function CustomShape({ entity, style }: CustomShapeProps) {
               viewBox="0 0 200 200"
               className="w-full h-full pointer-events-none overflow-visible"
             >
-              {(() => {
-                const layers = entity.drawingLayers;
-                const paths = entity.vectorPaths;
-                if (!layers || layers.length === 0) {
-                  return paths.map((p) => (
-                    <path
-                      key={p.id}
-                      d={p.d}
-                      stroke={p.stroke}
-                      strokeWidth={p.strokeWidth}
-                      fill={p.fill || 'none'}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  ));
-                }
-                const fallbackLayerId = layers[layers.length - 1]?.id || 'layer-1';
-                const layerIds = new Set(layers.map((l) => l.id));
-                return [...layers].reverse().map((layer) => {
-                  if (!layer.visible) return null;
-                  const layerPaths = paths.filter((p) => {
-                    const resolvedId = p.layerId && layerIds.has(p.layerId) ? p.layerId : fallbackLayerId;
-                    return resolvedId === layer.id;
-                  });
-                  return (
-                    <g key={layer.id} opacity={layer.opacity ?? 1}>
-                      {layerPaths.map((p) => (
-                        <path
-                          key={p.id}
-                          d={p.d}
-                          stroke={p.stroke}
-                          strokeWidth={p.strokeWidth}
-                          fill={p.fill || 'none'}
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      ))}
-                    </g>
-                  );
-                });
-              })()}
+              <LayeredSvgPaths
+                paths={entity.vectorPaths}
+                layers={entity.drawingLayers}
+              />
             </svg>
           </div>
         ) : entity.icon ? (

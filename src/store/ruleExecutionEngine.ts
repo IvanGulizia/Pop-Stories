@@ -70,6 +70,7 @@ export interface RuleEngineStoreSnapshot {
       EntityId,
       {
         runtimeAnimFrameIndex?: number | null;
+        runtimeAnimTimeSec?: number | null;
         runtimeAnimScale?: number;
         runtimeAnimRotation?: number;
         runtimeAnimOpacity?: number;
@@ -1212,10 +1213,12 @@ export function executeAction(act: RuleAction, helpers: RuleActionExecutionHelpe
         stepDelta: act.animStepDelta,
         progressPercent: act.animProgressPercent,
         loop: act.animLoopOnStep,
+        speedMultiplier: act.animSpeedMultiplier,
       });
       animBridge?.batchUpdateEntityTransforms?.({
         [entity.id]: {
           runtimeAnimFrameIndex: animRes.frameIndex,
+          ...(animRes.timeSec !== undefined ? { runtimeAnimTimeSec: animRes.timeSec } : {}),
         },
       });
     } else if (act.type === 'delete_entity') {

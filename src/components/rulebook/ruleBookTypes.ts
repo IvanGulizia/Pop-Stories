@@ -431,11 +431,12 @@ export type ActiveModal =
       unsnapImpulseAngle?: number;
       unsnapCooldownSec?: number;
       // Control Animation config
-      animControlMode?: 'set_frame' | 'step_frame' | 'set_progress' | 'reset';
+      animControlMode?: 'set_frame' | 'step_frame' | 'set_progress' | 'reset' | 'play' | 'pause' | 'set_speed';
       animFrameNumber?: number;
       animStepDelta?: number;
       animProgressPercent?: number;
       animLoopOnStep?: boolean;
+      animSpeedMultiplier?: number;
     }
   | null;
 
@@ -675,11 +676,12 @@ export interface WizardData {
   unsnapImpulseAngle?: number;
   unsnapCooldownSec?: number;
   // Control Animation config
-  animControlMode?: 'set_frame' | 'step_frame' | 'set_progress' | 'reset';
+  animControlMode?: 'set_frame' | 'step_frame' | 'set_progress' | 'reset' | 'play' | 'pause' | 'set_speed';
   animFrameNumber?: number;
   animStepDelta?: number;
   animProgressPercent?: number;
   animLoopOnStep?: boolean;
+  animSpeedMultiplier?: number;
 }
 
 export interface EntityOption {

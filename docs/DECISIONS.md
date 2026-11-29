@@ -31,15 +31,15 @@
   - Unifier toute la logique de pointeur/drag/resize/délégation des entités dans `src/hooks/useEntityPointerInteraction.ts` (Lot A), tout en conservant `Apple.tsx` et `Plant.tsx` discrètement pour rétrocompatibilité sans qu'aucun module cœur n'en dépende.
   - Découper les grands composants UI par domaine (`src/components/behaviors/*` pour `BehaviorManager.tsx` en Lot B), avant de mener d'autres lots similaires (`RuleBook`, `useSceneStore`, `matterPhysicsEngine`) et une future phase dédiée aux interpolations intra-état / inter-états.
 
-## ADR-006 : Stratégie Progressive pour les Interpolations & Timeline Avancée (Chantier Différé)
-- **Date :** 2026-11-17
-- **Statut :** Planifié / En attente (autres priorités fonctionnelles à traiter d'abord)
+## ADR-006 : Stratégie Progressive pour les Interpolations & Timeline Avancée
+- **Date :** 2026-11-17 (Étape 1 implémentée le 2026-11-28)
+- **Statut :** Étape 1 implémentée (Timeline Avancée intra-état par calques) — Étapes 2 à 4 en attente
 - **Contexte :** Besoin d'apporter de la fluidité organique (à la manière de `Plant`) aux entités dessinées (`CustomShape`), sans alourdir le workflow rapide ni créer une usine à gaz autour du morphing de traits libres (appariement de tracés, sens début/fin, nombre de points).
 - **Décision d'Architecture Progressive :**
   1. **Préserver la Timeline Easy intacte** : Les états utilisant le mode *Frame par Frame* (`frames`) conservent leur comportement et des transitions d'état instantanées par défaut.
   2. **Modèle de données basé d'abord sur les Calques (Layers) — compatible futur Morphing & Graphe** :
-     - **Étape 1 (Intra-État — Timeline Avancée par Calques)** : Keyframes temporelles animant `position`, `rotation`, `scale`, `pivot` et `opacity` par `layerId` (avec courbes `easing`), accompagnées d'une action rapide pour isoler une sélection sur un nouveau calque sans imposer « 1 trait = 1 calque ».
-     - **Étape 2 (Inter-États — Transitions par Calques)** : Bouton explicite `Instantané | Interpolé` sur les transitions d'états (avec durée, courbe et option type *Exit Time*), appariement par calque de même nom/ID, et lecteur de prévisualisation directe `État A ➔ État B` sans imposer un éditeur de graphe complet.
+     - **Étape 1 (Implémentée — Intra-État — Timeline Avancée par Calques)** : Keyframes temporelles animant `x`, `y`, `rotation`, `scaleX`, `scaleY`, `pivot` local, `opacity` et couleur/épaisseur (`overrideStrokeColor`, `overrideFillColor`, `strokeWidthScale`) par `layerId` (avec courbes `linear | ease_in | ease_out | ease_in_out | hold`), gizmo direct + Auto-Key et isolation en 1 clic vers un nouveau calque.
+     - **Étape 2 (Planifiée — Inter-États — Transitions par Calques)** : Bouton explicite `Instantané | Interpolé` sur les transitions d'états (avec durée, courbe et option type *Exit Time*), appariement par calque de même nom/ID, et lecteur de prévisualisation directe `État A ➔ État B` sans imposer un éditeur de graphe complet.
      - **Étape 3 (Plus tard, optionnel — Morphing de Traits Libres)** : Extension compatible sur les mêmes keyframes/transitions avec indicateurs visuels de sens du trait (`Début ➔ Fin`) et appariement explicite des tracés.
      - **Étape 4 (Optionnel — Vue Graphe State Machine)** : Surcouche visuelle facultative s'appuyant sur le même modèle de transitions.
 
@@ -116,3 +116,12 @@
   - **Solveur pur isolé (`drivenAnimationSolver.ts`) + Runtime `runtimeAnimFrameIndex` / `runtimeAnimScale|Rotation|Opacity`** : Tout calcul de progression `[0..1]`, de cliquet irréversible, de courbe et d'interpolation reste purement fonctionnel ; en Play, `CustomShape` suspend son `setInterval` FPS interne dès que `runtimeAnimFrameIndex !== undefined`, tandis que le mode Édition et les flipbooks classiques restent strictement inchangés.
   - **Détection de collision analytique en repli (`getEntityWorldColliderBounds`)** : Les entités `Draggable` sans composant `Physics` ne génèrent pas de paires de collision Matter.js ; `stepMatterPhysics` vérifie donc les paires physiques puis complète par test géométrique AABB/cercle afin qu'un objet glissé à la souris déclenche immédiatement `collision_step` / `collision_hold` contre un capteur `trigger_only`.
   - **Compagnon RuleBook `control_animation`** : Fournir un contrôle impératif unifié (`set_frame`, `step_frame`, `set_progress`, `reset`) via `controlEntityAnimationRuntime` et mise à jour immédiate du store dans `ruleExecutionEngine.ts`, utilisable autant sur les animations pilotées que sur les flipbooks ordinaires.
+
+## ADR-017 : Timeline Avancée Intra-État (`animationMode: 'easy' | 'advanced'`) & Solveur `advancedTimelineSolver`
+- **Date :** 2026-11-28
+- **Contexte :** Concilier deux workflows d'animation complémentaires par état — le flipbook rapide (`frames`) et l'animation fluide par calques/keyframes — tout en préservant l'édition vectorielle directe, le comportement `StrokeWiggle`, le scrubbing `driven_animation` et le contrôle `RuleBook`.
+- **Décisions :**
+  - **Sélection explicite par état + données préservées (`animationMode` + `advancedTimeline`)** : Basculer entre `easy` et `advanced` dans l'atelier ne détruit jamais `state.frames` ni `state.advancedTimeline`, permettant des allers-retours sans perte. En mode `advanced`, la lecture passe par `runtimeAnimTimeSec` piloté par `stepMatterPhysics` (sans `setInterval` dans `CustomShape`).
+  - **Rendu SVG unifié (`LayeredSvgPaths`)** : Extraire un composant partagé 200×200 évaluant `buildLayerSvgTransform(pose)`, `opacity`, `overrideStrokeColor`, `overrideFillColor` et `strokeWidthScale` à partir d'`EvaluatedLayerPose`, utilisé à la fois en Mode Édition/Play (`CustomShape`), dans les vignettes de l'Inspecteur et sur le canvas de dessin.
+  - **Gizmo click-through & Poignées dédiées (`DrawingCanvasLayerAnimGizmo`)** : Garder le rectangle englobant en `pointerEvents="none"` et placer une poignée centrale dédiée au déplacement afin que le clic sur les tracés reste exploitable pour sélectionner/modifier ou isoler des vecteurs (`Isoler vers un nouveau calque`).
+  - **Unification `driven_animation` + `control_animation`** : En mode `advanced`, `driven_animation` pilote directement `drivenProgress01 * durationSec` via `stepAdvancedTimelinePlayback`, tandis que `control_animation` s'enrichit de `play`, `pause` et `set_speed` (`animSpeedMultiplier`) sans dupliquer l'action dans le `RuleBook`.

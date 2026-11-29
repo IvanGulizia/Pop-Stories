@@ -32,6 +32,8 @@ import { DEFAULT_PIVOT, resolveRawPivot, sanitizePivot } from '../utils/physics/
 import { EditableNumericValue } from './shared/EditableNumericValue';
 import { ParentOffsetFieldsEditor } from './shared/ParentOffsetFieldsEditor';
 import { MultiSelectionInspector } from './MultiSelectionInspector';
+import { LayeredSvgPaths } from './timeline/LayeredSvgPaths';
+import { evaluateAdvancedTimelineAtTime } from '../utils/physics/advancedTimelineSolver';
 
 const INSPECTOR_PIVOT_PRESETS: { label: string; x: number; y: number }[] = [
   { label: 'Haut-Gauche', x: 0, y: 0 },
@@ -196,6 +198,8 @@ export function Inspector() {
             initialFrames={selectedEntity.states[editingStateDrawingId]?.frames}
             initialFrameRate={selectedEntity.states[editingStateDrawingId]?.frameRate}
             initialAnimationLoop={selectedEntity.states[editingStateDrawingId]?.animationLoop}
+            initialAnimationMode={selectedEntity.states[editingStateDrawingId]?.animationMode}
+            initialAdvancedTimeline={selectedEntity.states[editingStateDrawingId]?.advancedTimeline}
             initialPivot={editingState?.pivot || selectedEntity.pivot || DEFAULT_PIVOT}
             enablePivotEditing={true}
             isStatePivotContext={true}
@@ -229,6 +233,8 @@ export function Inspector() {
                       frames: animationData.frames,
                       frameRate: animationData.frameRate,
                       animationLoop: animationData.animationLoop,
+                      animationMode: animationData.animationMode,
+                      advancedTimeline: animationData.advancedTimeline,
                     }
                   : {}),
               });
@@ -1038,43 +1044,22 @@ export function Inspector() {
                   <svg viewBox="0 0 200 200" className="w-full h-full pointer-events-none">
                     {(() => {
                       const stLayers = st.drawingLayers || (st.id === selectedEntity.currentStateId ? selectedEntity.drawingLayers : undefined);
-                      if (!stLayers || stLayers.length === 0) {
-                        return statePaths.map((p) => (
-                          <path
-                            key={p.id}
-                            d={p.d}
-                            stroke={p.stroke}
-                            strokeWidth={p.strokeWidth}
-                            fill={p.fill || 'none'}
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          />
-                        ));
-                      }
-                      const fallbackLayerId = stLayers[stLayers.length - 1]?.id || 'layer-1';
-                      const layerIds = new Set(stLayers.map((l) => l.id));
-                      return [...stLayers].reverse().map((layer) => {
-                        if (!layer.visible) return null;
-                        const layerPaths = statePaths.filter((p) => {
-                          const resolvedId = p.layerId && layerIds.has(p.layerId) ? p.layerId : fallbackLayerId;
-                          return resolvedId === layer.id;
-                        });
-                        return (
-                          <g key={layer.id} opacity={layer.opacity ?? 1}>
-                            {layerPaths.map((p) => (
-                              <path
-                                key={p.id}
-                                d={p.d}
-                                stroke={p.stroke}
-                                strokeWidth={p.strokeWidth}
-                                fill={p.fill || 'none'}
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                              />
-                            ))}
-                          </g>
-                        );
-                      });
+                      const poses =
+                        st.animationMode === 'advanced' && st.advancedTimeline
+                          ? evaluateAdvancedTimelineAtTime({
+                              timeline: st.advancedTimeline,
+                              layers: stLayers,
+                              paths: statePaths,
+                              timeSec: 0,
+                            })
+                          : null;
+                      return (
+                        <LayeredSvgPaths
+                          paths={statePaths}
+                          layers={stLayers}
+                          poses={poses}
+                        />
+                      );
                     })()}
                   </svg>
                 ) : (
@@ -1082,14 +1067,21 @@ export function Inspector() {
                     Vide
                   </span>
                 )}
-                {(st.frames?.length || 0) > 1 && (
+                {st.animationMode === 'advanced' && st.advancedTimeline ? (
+                  <span
+                    className="absolute bottom-0.5 right-0.5 bg-indigo-600/90 text-white text-[9px] font-mono font-bold px-1 rounded shadow-2xs pointer-events-none"
+                    title={`Timeline Avancée : ${st.advancedTimeline.durationSec.toFixed(1)}s`}
+                  >
+                    ⏱️{st.advancedTimeline.tracks.reduce((sum, t) => sum + t.keyframes.length, 0)} clés
+                  </span>
+                ) : (st.frames?.length || 0) > 1 ? (
                   <span
                     className="absolute bottom-0.5 right-0.5 bg-violet-600/90 text-white text-[9px] font-mono font-bold px-1 rounded shadow-2xs pointer-events-none"
                     title={`Animation Flipbook : ${st.frames?.length} frames (${st.frameRate || 8} FPS)`}
                   >
                     🎞️{st.frames?.length}
                   </span>
-                )}
+                ) : null}
               </div>
 
               {/* Bouton Dessiner cet état */}

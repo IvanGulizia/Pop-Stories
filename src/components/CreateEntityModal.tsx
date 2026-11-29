@@ -71,6 +71,8 @@ export function CreateEntityModal({ isOpen, onClose }: CreateEntityModalProps) {
           frames: animationData?.frames,
           frameRate: animationData?.frameRate,
           animationLoop: animationData?.animationLoop,
+          animationMode: animationData?.animationMode,
+          advancedTimeline: animationData?.advancedTimeline,
         });
 
         onClose();

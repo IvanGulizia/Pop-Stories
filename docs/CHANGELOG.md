@@ -1,3 +1,16 @@
+## [Phase 10.48 — Timeline Avancée Intra-État par Calques] - 2026-11-28
+### Ajouté & Amélioré (Coexistence Easy/Avancée, Gizmo Direct, Auto-Key, Couleur/Trait & Pilotage Play/RuleBook)
+- **Coexistence par État (`types/index.ts`, `FlipbookTimelineDock.tsx`, `AdvancedTimelineDock.tsx`, `FullScreenDrawingModal.tsx`, `useSceneStore.ts`)** :
+  - Ajout de `EntityState.animationMode` (`'easy' | 'advanced'`) et `EntityState.advancedTimeline` (`StateAdvancedTimeline`), conservant `frames` intacts sans perte lors du basculement.
+- **Solveur & Rendu Vectoriel par Calques (`advancedTimelineSolver.ts`, `LayeredSvgPaths.tsx`, `CustomShape.tsx`, `Inspector.tsx`, `CreateEntityModal.tsx`)** :
+  - Animation temporelle par calque de `x`, `y`, `rotation`, `scaleX`, `scaleY`, `pivot` local, `opacity`, couleurs (`overrideStrokeColor`, `overrideFillColor` interpolés Hex/RGBA) et épaisseur (`strokeWidthScale`), avec courbes `linear`, `ease_in`, `ease_out`, `ease_in_out` et `hold`.
+  - Rendu unifié en Édition (`t=0`), vignettes Inspecteur et Play (`runtimeAnimTimeSec`), compatible `StrokeWiggle`.
+- **Atelier Direct Canvas & Auto-Key (`DrawingCanvasLayerAnimGizmo.tsx`, `DrawingLayerPoseInspector.tsx`, `DrawingSelectionInspector.tsx`, `DrawingCanvas.tsx`, `FullScreenDrawingModal.tsx`)** :
+  - Gizmo SVG direct sur canvas (translation poignée centrale, rotation `Shift` 15°, échelle `Shift` proportionnelle, pivot local déplaçable), inspecteur numérique tabulaire, mode `Auto-Key` + prévisualisation `requestAnimationFrame` sur canvas, Undo/Redo dédié aux keyframes, glisser-déposer / double-clic de keyframes sur la timeline et bouton **Isoler vers un nouveau calque**.
+- **Runtime Play, DrivenAnimation & RuleBook (`matterPhysicsEngine.ts`, `ControlAnimationConfigEditor.tsx`, `ruleExecutionEngine.ts`, `RuleActionSummaryBadge.tsx`, `RuleBook.tsx`)** :
+  - Lecture autonome (`loop`, `ping_pong`, `once`, `autoPlay`, `playbackSpeed`), scrubbing continu `driven_animation` sur Timeline Avancée et extension de `control_animation` (`play`, `pause`, `set_speed` ×0.1..5).
+- **Tests Vitest (`src/__tests__/advancedTimeline.test.ts`)** : Couverture complète du solveur pur, du gizmo/keyframes, du rendu temporel, du scrubbing `driven_animation` et de `control_animation`.
+
 ## [Phase 10.47 — Animation Pilotée façon Kitty / Draco] - 2026-11-23
 ### Ajouté & Amélioré (Comportement `driven_animation`, Gizmos Causaux & Action RuleBook `control_animation`)
 - **Comportement `driven_animation` (`drivenAnimationSolver.ts`, `matterPhysicsEngine.ts`, `DrivenAnimationBehaviorControls.tsx`, `CustomShape.tsx`, `Apple.tsx`, `Plant.tsx`)** :

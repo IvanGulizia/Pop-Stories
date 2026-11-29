@@ -553,7 +553,13 @@ export const RuleActionSummaryBadge: React.FC<RuleActionSummaryBadgeProps> = ({
         : getEntityObj(act.targetType)?.name || 'Objet';
     const mode = act.animControlMode || 'step_frame';
     const modeTxt =
-      mode === 'set_frame'
+      mode === 'play'
+        ? 'Lecture'
+        : mode === 'pause'
+        ? 'Pause'
+        : mode === 'set_speed'
+        ? `Vitesse ×${Math.round((act.animSpeedMultiplier ?? 1) * 100) / 100}`
+        : mode === 'set_frame'
         ? `Frame ${Math.max(1, Math.round(act.animFrameNumber ?? 1))}`
         : mode === 'set_progress'
         ? `${Math.round(act.animProgressPercent ?? 50)}%`
