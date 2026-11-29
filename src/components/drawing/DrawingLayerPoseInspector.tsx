@@ -1,5 +1,5 @@
 import React from 'react';
-import { Diamond, RotateCcw, Trash2, Crosshair, Palette } from 'lucide-react';
+import { Diamond, RotateCcw, Trash2, Crosshair, Palette, Eye, EyeOff, Check } from 'lucide-react';
 import {
   DrawingLayer,
   LayerKeyframe,
@@ -8,6 +8,7 @@ import {
 } from '../../types';
 import {
   EvaluatedLayerPose,
+  reanchorPoseForLayerPivotChange,
   resolveDefaultLayerPivot,
   resolveLayerSampleColors,
 } from '../../utils/physics/advancedTimelineSolver';
@@ -21,11 +22,14 @@ interface DrawingLayerPoseInspectorProps {
   playheadTimeSec: number;
   autoKeyEnabled: boolean;
   isPlayingPreview: boolean;
+  showAnimPivot: boolean;
+  onToggleShowAnimPivot: () => void;
   activeKeyframeEasing?: LayerKeyframeEasing;
   onPoseChange: (patch: Partial<LayerKeyframe>, commitHistory: boolean) => void;
   onUpsertKeyframe: () => void;
   onDeleteActiveKeyframe: () => void;
   onResetPose: () => void;
+  onBakePoseToPaths?: () => void;
 }
 
 const EASING_OPTIONS: { id: LayerKeyframeEasing; label: string }[] = [
@@ -44,16 +48,25 @@ export const DrawingLayerPoseInspector: React.FC<DrawingLayerPoseInspectorProps>
   playheadTimeSec,
   autoKeyEnabled,
   isPlayingPreview,
+  showAnimPivot,
+  onToggleShowAnimPivot,
   activeKeyframeEasing,
   onPoseChange,
   onUpsertKeyframe,
   onDeleteActiveKeyframe,
   onResetPose,
+  onBakePoseToPaths,
 }) => {
   const sampleColors = resolveLayerSampleColors(paths, activeLayer.id, layers);
   const strokeHex = pose.strokeColor || sampleColors.strokeColor || '#0f172a';
   const fillHex = pose.fillColor || sampleColors.fillColor || '#6366f1';
   const hasActiveKey = Boolean(pose.activeKeyframeId);
+  const hasGeometryTransform =
+    Math.abs(pose.x) > 0.1 ||
+    Math.abs(pose.y) > 0.1 ||
+    Math.abs(pose.rotation) > 0.1 ||
+    Math.abs(pose.scaleX - 1) > 0.01 ||
+    Math.abs(pose.scaleY - 1) > 0.01;
 
   return (
     <div className="bg-white p-3 rounded-2xl border border-slate-200 space-y-2.5">
@@ -163,23 +176,56 @@ export const DrawingLayerPoseInspector: React.FC<DrawingLayerPoseInspectorProps>
         </div>
       </div>
 
-      {/* Pivot local du calque */}
-      <div className="pt-1.5 border-t border-slate-100 space-y-1">
-        <div className="flex items-center justify-between">
+      {/* Appliquer au dessin de base sans dépendre d'une keyframe */}
+      {onBakePoseToPaths && hasGeometryTransform && (
+        <button
+          type="button"
+          onClick={onBakePoseToPaths}
+          className="w-full py-1 px-2 rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 text-[10px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+          title="Appliquer définitivement cette position/rotation/échelle aux tracés du calque et remettre la pose à zéro"
+        >
+          <Check className="w-3 h-3" />
+          <span>Appliquer au dessin du calque</span>
+        </button>
+      )}
+
+      {/* Pivot d'animation local du calque */}
+      <div className="pt-1.5 border-t border-slate-100 space-y-1.5">
+        <div className="flex items-center justify-between gap-1.5">
           <span className="text-[10px] font-bold text-slate-500 flex items-center gap-1">
-            <Crosshair className="w-3 h-3 text-indigo-600" />
-            Pivot local
+            <Crosshair className="w-3 h-3 text-amber-600" />
+            Pivot d'animation
           </span>
-          <button
-            type="button"
-            onClick={() => {
-              const def = resolveDefaultLayerPivot(paths, activeLayer.id, layers);
-              onPoseChange({ pivot: def }, true);
-            }}
-            className="text-[10px] font-semibold text-indigo-600 hover:text-indigo-800 cursor-pointer"
-          >
-            Centrer sur calque
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onToggleShowAnimPivot}
+              className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold border flex items-center gap-1 cursor-pointer transition-colors ${
+                showAnimPivot
+                  ? 'bg-amber-50 border-amber-300 text-amber-800'
+                  : 'bg-slate-50 border-slate-200 text-slate-500 hover:text-slate-800'
+              }`}
+              title={
+                showAnimPivot
+                  ? 'Masquer le point de pivot d’animation sur le canvas'
+                  : 'Afficher le point de pivot d’animation sur le canvas pour le déplacer'
+              }
+            >
+              {showAnimPivot ? <Eye className="w-2.5 h-2.5" /> : <EyeOff className="w-2.5 h-2.5" />}
+              <span>{showAnimPivot ? 'Visible' : 'Masqué'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const def = resolveDefaultLayerPivot(paths, activeLayer.id, layers);
+                onPoseChange(reanchorPoseForLayerPivotChange(pose, def), true);
+              }}
+              className="text-[10px] font-semibold text-indigo-600 hover:text-indigo-800 cursor-pointer"
+              title="Recentrer le pivot d'animation au centre du dessin du calque"
+            >
+              Centrer
+            </button>
+          </div>
         </div>
         <div className="grid grid-cols-2 gap-1.5">
           <div className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-[11px]">
@@ -188,12 +234,10 @@ export const DrawingLayerPoseInspector: React.FC<DrawingLayerPoseInspectorProps>
               value={Math.round(pose.pivot.x * 1000) / 10}
               precision={1}
               unit="%"
-              onChange={(v) =>
-                onPoseChange(
-                  { pivot: { ...pose.pivot, x: Math.max(-50, Math.min(150, v)) / 100 } },
-                  true
-                )
-              }
+              onChange={(v) => {
+                const nextPivot = { ...pose.pivot, x: Math.max(-50, Math.min(150, v)) / 100 };
+                onPoseChange(reanchorPoseForLayerPivotChange(pose, nextPivot), true);
+              }}
               className="font-mono tabular-nums font-bold text-slate-800 text-right w-14"
             />
           </div>
@@ -203,12 +247,10 @@ export const DrawingLayerPoseInspector: React.FC<DrawingLayerPoseInspectorProps>
               value={Math.round(pose.pivot.y * 1000) / 10}
               precision={1}
               unit="%"
-              onChange={(v) =>
-                onPoseChange(
-                  { pivot: { ...pose.pivot, y: Math.max(-50, Math.min(150, v)) / 100 } },
-                  true
-                )
-              }
+              onChange={(v) => {
+                const nextPivot = { ...pose.pivot, y: Math.max(-50, Math.min(150, v)) / 100 };
+                onPoseChange(reanchorPoseForLayerPivotChange(pose, nextPivot), true);
+              }}
               className="font-mono tabular-nums font-bold text-slate-800 text-right w-14"
             />
           </div>

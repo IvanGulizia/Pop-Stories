@@ -33,15 +33,18 @@ import {
   StateAnimationMode,
   StateAdvancedTimeline,
   LayerKeyframe,
+  LayerKeyframeEasing,
 } from '../types';
 import {
   KEYFRAME_TIME_SNAP_TOLERANCE_SEC,
+  cloneLayerKeyframeForPaste,
   createDefaultAdvancedTimeline,
   createInitialAdvancedTimelineRuntime,
   deleteLayerKeyframe,
   evaluateAdvancedTimelineAtTime,
   moveLayerKeyframe,
   normalizeAdvancedTimeline,
+  resolveTimelineActiveRange,
   stepAdvancedTimelinePlayback,
   upsertLayerKeyframe,
   EvaluatedLayerPose,
@@ -191,18 +194,41 @@ export function FullScreenDrawingModal({
     patch: Partial<LayerKeyframe>;
   } | null>(null);
 
-  // Historique Undo / Redo dédié aux keyframes Timeline Avancée
+  const [showAnimPivot, setShowAnimPivot] = useState<boolean>(false);
+
+  // Historique Undo / Redo chronologique unifié (Canvas + Keyframes Timeline Avancée)
   const [advUndoStack, setAdvUndoStack] = useState<StateAdvancedTimeline[]>([]);
   const [advRedoStack, setAdvRedoStack] = useState<StateAdvancedTimeline[]>([]);
+  const [undoSources, setUndoSources] = useState<('canvas' | 'timeline')[]>([]);
+  const [redoSources, setRedoSources] = useState<('canvas' | 'timeline')[]>([]);
   const advTimelineRef = useRef<StateAdvancedTimeline>(advancedTimeline);
   advTimelineRef.current = advancedTimeline;
+  const advUndoStackRef = useRef<StateAdvancedTimeline[]>(advUndoStack);
+  advUndoStackRef.current = advUndoStack;
+  const advRedoStackRef = useRef<StateAdvancedTimeline[]>(advRedoStack);
+  advRedoStackRef.current = advRedoStack;
+  const undoSourcesRef = useRef<('canvas' | 'timeline')[]>(undoSources);
+  undoSourcesRef.current = undoSources;
+  const redoSourcesRef = useRef<('canvas' | 'timeline')[]>(redoSources);
+  redoSourcesRef.current = redoSources;
+  const animationModeRef = useRef<StateAnimationMode>(animationMode);
+  animationModeRef.current = animationMode;
 
   const commitAdvancedTimeline = useCallback(
     (next: StateAdvancedTimeline, recordHistory = true) => {
       const normalized = normalizeAdvancedTimeline(next);
       if (recordHistory) {
-        setAdvUndoStack((prev) => [...prev.slice(-39), advTimelineRef.current]);
+        const nextUndo = [...advUndoStackRef.current.slice(-39), advTimelineRef.current];
+        advUndoStackRef.current = nextUndo;
+        setAdvUndoStack(nextUndo);
+        advRedoStackRef.current = [];
         setAdvRedoStack([]);
+
+        const nextSources: ('canvas' | 'timeline')[] = [...undoSourcesRef.current.slice(-59), 'timeline'];
+        undoSourcesRef.current = nextSources;
+        setUndoSources(nextSources);
+        redoSourcesRef.current = [];
+        setRedoSources([]);
       }
       advTimelineRef.current = normalized;
       setAdvancedTimeline(normalized);
@@ -240,8 +266,19 @@ export function FullScreenDrawingModal({
     onionEnabled: false,
     hasOnion: false,
   });
+  const historyStateRef = useRef<DrawingCanvasHistoryState>(historyState);
+  historyStateRef.current = historyState;
   const handleHistoryStateChange = useCallback((st: DrawingCanvasHistoryState) => {
+    historyStateRef.current = st;
     setHistoryState(st);
+  }, []);
+
+  const handleCanvasHistoryPush = useCallback(() => {
+    const nextSources: ('canvas' | 'timeline')[] = [...undoSourcesRef.current.slice(-59), 'canvas'];
+    undoSourcesRef.current = nextSources;
+    setUndoSources(nextSources);
+    redoSourcesRef.current = [];
+    setRedoSources([]);
   }, []);
 
   const frameCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -387,14 +424,16 @@ export function FullScreenDrawingModal({
   // Lecture aperçu continue sur canvas principal (mode Timeline Avancée)
   useEffect(() => {
     if (animationMode !== 'advanced' || !isPlayingPreview) return;
+    const range = resolveTimelineActiveRange(advancedTimeline);
     let rt = createInitialAdvancedTimelineRuntime('preview', {
       ...advancedTimeline,
       autoPlay: true,
     });
     rt.timeSec =
-      playheadTimeSec >= advancedTimeline.durationSec - 1e-3 &&
-      advancedTimeline.loopMode === 'once'
-        ? 0
+      playheadTimeSec < range.startSec ||
+      playheadTimeSec > range.endSec ||
+      (playheadTimeSec >= range.endSec - 1e-3 && advancedTimeline.loopMode === 'once')
+        ? range.startSec
         : playheadTimeSec;
     rt.isPlaying = true;
     let lastTs = performance.now();
@@ -565,6 +604,46 @@ export function FullScreenDrawingModal({
     commitAdvancedTimeline(nextTimeline, commitHistory);
   };
 
+  const handleUpdateKeyframeEasing = (
+    layerId: string,
+    keyframeId: string,
+    easing: LayerKeyframeEasing
+  ) => {
+    setIsPlayingPreview(false);
+    const nextTimeline: StateAdvancedTimeline = {
+      ...advTimelineRef.current,
+      tracks: advTimelineRef.current.tracks.map((tr) =>
+        tr.layerId !== layerId
+          ? tr
+          : {
+              ...tr,
+              keyframes: tr.keyframes.map((kf) =>
+                kf.id === keyframeId ? { ...kf, easing } : kf
+              ),
+            }
+      ),
+    };
+    commitAdvancedTimeline(nextTimeline, true);
+  };
+
+  const handlePasteKeyframe = (
+    layerId: string,
+    timeSec: number,
+    sourceKf: LayerKeyframe
+  ) => {
+    setIsPlayingPreview(false);
+    setDraftPoseOverride(null);
+    const cloned = cloneLayerKeyframeForPaste(sourceKf, timeSec);
+    const { id: _ignoredId, timeSec: _ignoredTime, ...patch } = cloned;
+    const { nextTimeline } = upsertLayerKeyframe({
+      timeline: advTimelineRef.current,
+      layerId,
+      timeSec,
+      patch,
+    });
+    commitAdvancedTimeline(nextTimeline, true);
+  };
+
   const handleResetLayerPose = (layerId: string) => {
     const defaultPivot = resolveDefaultLayerPivot(
       activeFrame?.vectorPaths,
@@ -687,29 +766,87 @@ export function FullScreenDrawingModal({
     setActiveFrameIndex(result.activeIndex);
   };
 
-  const handleTopUndo = () => {
-    if (animationMode === 'advanced' && advUndoStack.length > 0 && !historyState.canUndo) {
-      const prev = advUndoStack[advUndoStack.length - 1];
-      setAdvUndoStack((s) => s.slice(0, -1));
-      setAdvRedoStack((s) => [...s, advTimelineRef.current]);
+  const handleTopUndo = useCallback(() => {
+    const sources = undoSourcesRef.current;
+    const topSource = sources[sources.length - 1];
+    const isAdv = animationModeRef.current === 'advanced';
+    const hasAdvUndo = isAdv && advUndoStackRef.current.length > 0;
+    const hasCanvasUndo = historyStateRef.current.canUndo;
+
+    if ((topSource === 'timeline' && hasAdvUndo) || (!hasCanvasUndo && hasAdvUndo)) {
+      const prev = advUndoStackRef.current[advUndoStackRef.current.length - 1];
+      const nextUndo = advUndoStackRef.current.slice(0, -1);
+      const nextRedo = [...advRedoStackRef.current, advTimelineRef.current];
+      advUndoStackRef.current = nextUndo;
+      advRedoStackRef.current = nextRedo;
+      setAdvUndoStack(nextUndo);
+      setAdvRedoStack(nextRedo);
+      advTimelineRef.current = prev;
       setAdvancedTimeline(prev);
       setDraftPoseOverride(null);
+
+      const nextSources = topSource === 'timeline' ? sources.slice(0, -1) : sources;
+      undoSourcesRef.current = nextSources;
+      setUndoSources(nextSources);
+      const nextRedoSources: ('canvas' | 'timeline')[] = [...redoSourcesRef.current, 'timeline'];
+      redoSourcesRef.current = nextRedoSources;
+      setRedoSources(nextRedoSources);
       return;
     }
-    canvasActionsRef.current?.undo();
-  };
 
-  const handleTopRedo = () => {
-    if (animationMode === 'advanced' && advRedoStack.length > 0) {
-      const next = advRedoStack[advRedoStack.length - 1];
-      setAdvRedoStack((s) => s.slice(0, -1));
-      setAdvUndoStack((s) => [...s, advTimelineRef.current]);
+    if (hasCanvasUndo) {
+      canvasActionsRef.current?.undo();
+      if (topSource === 'canvas') {
+        const nextSources = sources.slice(0, -1);
+        undoSourcesRef.current = nextSources;
+        setUndoSources(nextSources);
+      }
+      const nextRedoSources: ('canvas' | 'timeline')[] = [...redoSourcesRef.current, 'canvas'];
+      redoSourcesRef.current = nextRedoSources;
+      setRedoSources(nextRedoSources);
+    }
+  }, []);
+
+  const handleTopRedo = useCallback(() => {
+    const sources = redoSourcesRef.current;
+    const topSource = sources[sources.length - 1];
+    const isAdv = animationModeRef.current === 'advanced';
+    const hasAdvRedo = isAdv && advRedoStackRef.current.length > 0;
+    const hasCanvasRedo = historyStateRef.current.canRedo;
+
+    if ((topSource === 'timeline' && hasAdvRedo) || (!hasCanvasRedo && hasAdvRedo)) {
+      const next = advRedoStackRef.current[advRedoStackRef.current.length - 1];
+      const nextRedo = advRedoStackRef.current.slice(0, -1);
+      const nextUndo = [...advUndoStackRef.current, advTimelineRef.current];
+      advRedoStackRef.current = nextRedo;
+      advUndoStackRef.current = nextUndo;
+      setAdvRedoStack(nextRedo);
+      setAdvUndoStack(nextUndo);
+      advTimelineRef.current = next;
       setAdvancedTimeline(next);
       setDraftPoseOverride(null);
+
+      const nextSources = topSource === 'timeline' ? sources.slice(0, -1) : sources;
+      redoSourcesRef.current = nextSources;
+      setRedoSources(nextSources);
+      const nextUndoSources: ('canvas' | 'timeline')[] = [...undoSourcesRef.current, 'timeline'];
+      undoSourcesRef.current = nextUndoSources;
+      setUndoSources(nextUndoSources);
       return;
     }
-    canvasActionsRef.current?.redo();
-  };
+
+    if (hasCanvasRedo) {
+      canvasActionsRef.current?.redo();
+      if (topSource === 'canvas') {
+        const nextSources = sources.slice(0, -1);
+        redoSourcesRef.current = nextSources;
+        setRedoSources(nextSources);
+      }
+      const nextUndoSources: ('canvas' | 'timeline')[] = [...undoSourcesRef.current, 'canvas'];
+      undoSourcesRef.current = nextUndoSources;
+      setUndoSources(nextUndoSources);
+    }
+  }, []);
 
   const canTopUndo =
     historyState.canUndo || (animationMode === 'advanced' && advUndoStack.length > 0);
@@ -965,12 +1102,17 @@ export function FullScreenDrawingModal({
             }}
             actionsRef={canvasActionsRef}
             onHistoryStateChange={handleHistoryStateChange}
+            onHistoryPush={handleCanvasHistoryPush}
+            onExternalUndo={handleTopUndo}
+            onExternalRedo={handleTopRedo}
             hideTopHistoryButtons={true}
             isAdvancedTimelineMode={enableFlipbook && animationMode === 'advanced'}
             advancedLayerPoses={evaluatedAdvancedPoses}
             playheadTimeSec={playheadTimeSec}
             autoKeyEnabled={autoKeyEnabled}
             isPlayingPreview={animationMode === 'advanced' && isPlayingPreview}
+            showAnimPivot={showAnimPivot}
+            onToggleShowAnimPivot={() => setShowAnimPivot((v) => !v)}
             activeLayerIdExternal={activeLayerId}
             activeKeyframeEasing={activeKeyframeEasing}
             onActiveLayerChange={setActiveLayerId}
@@ -1047,12 +1189,17 @@ export function FullScreenDrawingModal({
             onUpsertKeyframe={(lid, t) => handleUpsertKeyframe(lid, t)}
             onDeleteKeyframe={handleDeleteKeyframe}
             onMoveKeyframe={handleMoveKeyframe}
-            onUpdateTimelineMeta={(patch) => {
+            onUpdateKeyframeEasing={handleUpdateKeyframeEasing}
+            onPasteKeyframe={handlePasteKeyframe}
+            onUpdateTimelineMeta={(patch, commitHistory = true) => {
               setIsPlayingPreview(false);
-              const nextTl = { ...advTimelineRef.current, ...patch };
-              commitAdvancedTimeline(nextTl, true);
-              if (patch.durationSec !== undefined && playheadTimeSec > patch.durationSec) {
-                setPlayheadTimeSec(patch.durationSec);
+              const nextTl = normalizeAdvancedTimeline({ ...advTimelineRef.current, ...patch });
+              commitAdvancedTimeline(nextTl, commitHistory);
+              const nextRange = resolveTimelineActiveRange(nextTl);
+              if (playheadTimeSec < nextRange.startSec) {
+                setPlayheadTimeSec(nextRange.startSec);
+              } else if (playheadTimeSec > nextRange.endSec) {
+                setPlayheadTimeSec(nextRange.endSec);
               }
             }}
           />

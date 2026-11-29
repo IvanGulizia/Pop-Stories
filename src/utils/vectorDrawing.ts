@@ -444,6 +444,502 @@ export function resizeShapeToRect(p: VectorPath, newRect: VectorRect): VectorPat
   return p;
 }
 
+export type VectorResizeHandleId = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+
+export interface BoundsRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Calcule les nouvelles bornes après glissement d'une des 8 poignées (coins + bords).
+ * Par défaut le bord / coin opposé reste ancré.
+ * - `shiftKey` : conserve les proportions (ratio largeur/hauteur initial)
+ * - `altKey` : redimensionne symétriquement par rapport au centre
+ */
+export function computeResizedBoundsFromHandle(params: {
+  handle: VectorResizeHandleId;
+  initialBounds: BoundsRect;
+  point: VectorPoint;
+  shiftKey?: boolean;
+  altKey?: boolean;
+  minSize?: number;
+}): BoundsRect {
+  const { handle, initialBounds, point, shiftKey = false, altKey = false, minSize = 6 } = params;
+  const hx = handle.includes('w') ? -1 : handle.includes('e') ? 1 : 0;
+  const hy = handle.includes('n') ? -1 : handle.includes('s') ? 1 : 0;
+
+  const initW = Math.max(minSize, initialBounds.width);
+  const initH = Math.max(minSize, initialBounds.height);
+  const aspect = initW / initH;
+
+  if (altKey) {
+    const cx = initialBounds.x + initW / 2;
+    const cy = initialBounds.y + initH / 2;
+    let nw = initW;
+    let nh = initH;
+    if (hx !== 0) {
+      nw = Math.max(minSize, Math.abs(point.x - cx) * 2);
+    }
+    if (hy !== 0) {
+      nh = Math.max(minSize, Math.abs(point.y - cy) * 2);
+    }
+    if (shiftKey) {
+      if (hx !== 0 && hy !== 0) {
+        if (Math.abs(nw / initW - 1) >= Math.abs(nh / initH - 1)) {
+          nh = Math.max(minSize, nw / aspect);
+        } else {
+          nw = Math.max(minSize, nh * aspect);
+        }
+      } else if (hx !== 0) {
+        nh = Math.max(minSize, nw / aspect);
+      } else if (hy !== 0) {
+        nw = Math.max(minSize, nh * aspect);
+      }
+    }
+    return {
+      x: Math.round((cx - nw / 2) * 100) / 100,
+      y: Math.round((cy - nh / 2) * 100) / 100,
+      width: Math.round(nw * 100) / 100,
+      height: Math.round(nh * 100) / 100,
+    };
+  }
+
+  const left = initialBounds.x;
+  const top = initialBounds.y;
+  const right = left + initW;
+  const bottom = top + initH;
+
+  let nx = left;
+  let ny = top;
+  let nw = initW;
+  let nh = initH;
+
+  if (hx === -1) {
+    nx = Math.min(right - minSize, point.x);
+    nw = right - nx;
+  } else if (hx === 1) {
+    nx = left;
+    nw = Math.max(minSize, point.x - left);
+  }
+
+  if (hy === -1) {
+    ny = Math.min(bottom - minSize, point.y);
+    nh = bottom - ny;
+  } else if (hy === 1) {
+    ny = top;
+    nh = Math.max(minSize, point.y - top);
+  }
+
+  if (shiftKey) {
+    if (hx !== 0 && hy !== 0) {
+      const scaleW = nw / initW;
+      const scaleH = nh / initH;
+      if (Math.abs(scaleW - 1) >= Math.abs(scaleH - 1)) {
+        nh = Math.max(minSize, nw / aspect);
+      } else {
+        nw = Math.max(minSize, nh * aspect);
+      }
+      if (hx === -1) nx = right - nw;
+      if (hy === -1) ny = bottom - nh;
+    } else if (hx !== 0) {
+      nh = Math.max(minSize, nw / aspect);
+      ny = top + initH / 2 - nh / 2;
+    } else if (hy !== 0) {
+      nw = Math.max(minSize, nh * aspect);
+      nx = left + initW / 2 - nw / 2;
+    }
+  }
+
+  return {
+    x: Math.round(nx * 100) / 100,
+    y: Math.round(ny * 100) / 100,
+    width: Math.round(nw * 100) / 100,
+    height: Math.round(nh * 100) / 100,
+  };
+}
+
+/**
+ * Convertit un rectangle (même aux coins arrondis) en chemin SVG purement polynomial (M / L / Q / Z)
+ * afin qu'il reste fidèle lors de transformations non-uniformes ou de rotations.
+ */
+export function generateRoundedRectQuadraticPath(rect: VectorRect): string {
+  const rx = rect.width < 0 ? rect.x + rect.width : rect.x;
+  const ry = rect.height < 0 ? rect.y + rect.height : rect.y;
+  const rw = Math.abs(rect.width);
+  const rh = Math.abs(rect.height);
+  const maxR = Math.min(rw, rh) / 2;
+  const r = Math.min(maxR, Math.max(0, rect.cornerRadius || 0));
+
+  if (r <= 0.01) {
+    return `M ${rx} ${ry} L ${rx + rw} ${ry} L ${rx + rw} ${ry + rh} L ${rx} ${ry + rh} Z`;
+  }
+
+  return (
+    `M ${rx + r} ${ry} ` +
+    `L ${rx + rw - r} ${ry} ` +
+    `Q ${rx + rw} ${ry} ${rx + rw} ${ry + r} ` +
+    `L ${rx + rw} ${ry + rh - r} ` +
+    `Q ${rx + rw} ${ry + rh} ${rx + rw - r} ${ry + rh} ` +
+    `L ${rx + r} ${ry + rh} ` +
+    `Q ${rx} ${ry + rh} ${rx} ${ry + rh - r} ` +
+    `L ${rx} ${ry + r} ` +
+    `Q ${rx} ${ry} ${rx + r} ${ry} Z`
+  );
+}
+
+/**
+ * Convertit un cercle ou une ellipse en 4 courbes de Bézier cubiques (invariantes par transformation affine).
+ */
+export function generateEllipseCubicPath(cx: number, cy: number, rx: number, ry: number): string {
+  const safeRx = Math.max(0.5, rx);
+  const safeRy = Math.max(0.5, ry);
+  const k = 0.5522847498;
+  const kx = safeRx * k;
+  const ky = safeRy * k;
+  return (
+    `M ${cx - safeRx} ${cy} ` +
+    `C ${cx - safeRx} ${cy - ky} ${cx - kx} ${cy - safeRy} ${cx} ${cy - safeRy} ` +
+    `C ${cx + kx} ${cy - safeRy} ${cx + safeRx} ${cy - ky} ${cx + safeRx} ${cy} ` +
+    `C ${cx + safeRx} ${cy + ky} ${cx + kx} ${cy + safeRy} ${cx} ${cy + safeRy} ` +
+    `C ${cx - kx} ${cy + safeRy} ${cx - safeRx} ${cy + ky} ${cx - safeRx} ${cy} Z`
+  );
+}
+
+function svgArcToCubicSegments(
+  x1: number,
+  y1: number,
+  rxIn: number,
+  ryIn: number,
+  angleDeg: number,
+  largeArc: number,
+  sweep: number,
+  x2: number,
+  y2: number
+): [number, number, number, number, number, number][] {
+  if (Math.hypot(x2 - x1, y2 - y1) < 1e-6) return [];
+  let rx = Math.abs(rxIn);
+  let ry = Math.abs(ryIn);
+  if (rx < 1e-6 || ry < 1e-6) {
+    return [[x1, y1, x2, y2, x2, y2]];
+  }
+  const phi = (angleDeg * Math.PI) / 180;
+  const cosPhi = Math.cos(phi);
+  const sinPhi = Math.sin(phi);
+  const dx2 = (x1 - x2) / 2;
+  const dy2 = (y1 - y2) / 2;
+  const x1p = cosPhi * dx2 + sinPhi * dy2;
+  const y1p = -sinPhi * dx2 + cosPhi * dy2;
+
+  const rxSq = rx * rx;
+  const rySq = ry * ry;
+  const x1pSq = x1p * x1p;
+  const y1pSq = y1p * y1p;
+  const lambda = x1pSq / rxSq + y1pSq / rySq;
+  if (lambda > 1) {
+    const s = Math.sqrt(lambda);
+    rx *= s;
+    ry *= s;
+  }
+
+  const rx2 = rx * rx;
+  const ry2 = ry * ry;
+  const sign = largeArc === sweep ? -1 : 1;
+  const num = Math.max(0, rx2 * ry2 - rx2 * y1pSq - ry2 * x1pSq);
+  const den = rx2 * y1pSq + ry2 * x1pSq || 1e-9;
+  const factor = sign * Math.sqrt(num / den);
+  const cxp = factor * ((rx * y1p) / ry);
+  const cyp = factor * (-(ry * x1p) / rx);
+
+  const cx = cosPhi * cxp - sinPhi * cyp + (x1 + x2) / 2;
+  const cy = sinPhi * cxp + cosPhi * cyp + (y1 + y2) / 2;
+
+  const vecAngle = (ux: number, uy: number, vx: number, vy: number) => {
+    const dot = ux * vx + uy * vy;
+    const len = Math.hypot(ux, uy) * Math.hypot(vx, vy) || 1;
+    const clamped = Math.max(-1, Math.min(1, dot / len));
+    const a = Math.acos(clamped);
+    return ux * vy - uy * vx < 0 ? -a : a;
+  };
+
+  const ux = (x1p - cxp) / rx;
+  const uy = (y1p - cyp) / ry;
+  const vx = (-x1p - cxp) / rx;
+  const vy = (-y1p - cyp) / ry;
+
+  const theta1 = vecAngle(1, 0, ux, uy);
+  let dTheta = vecAngle(ux, uy, vx, vy);
+  if (!sweep && dTheta > 0) dTheta -= Math.PI * 2;
+  if (sweep && dTheta < 0) dTheta += Math.PI * 2;
+
+  const segCount = Math.max(1, Math.ceil(Math.abs(dTheta) / (Math.PI / 2)));
+  const delta = dTheta / segCount;
+  const alpha = (4 / 3) * Math.tan(delta / 4);
+
+  const segs: [number, number, number, number, number, number][] = [];
+  for (let i = 0; i < segCount; i++) {
+    const t1 = theta1 + i * delta;
+    const t2 = t1 + delta;
+    const cos1 = Math.cos(t1);
+    const sin1 = Math.sin(t1);
+    const cos2 = Math.cos(t2);
+    const sin2 = Math.sin(t2);
+
+    const p1x = cos1 - sin1 * alpha;
+    const p1y = sin1 + cos1 * alpha;
+    const p2x = cos2 + sin2 * alpha;
+    const p2y = sin2 - cos2 * alpha;
+
+    const mapEll = (ex: number, ey: number): [number, number] => [
+      cx + cosPhi * (rx * ex) - sinPhi * (ry * ey),
+      cy + sinPhi * (rx * ex) + cosPhi * (ry * ey),
+    ];
+
+    const [c1x, c1y] = mapEll(p1x, p1y);
+    const [c2x, c2y] = mapEll(p2x, p2y);
+    const [endX, endY] = mapEll(cos2, sin2);
+    segs.push([c1x, c1y, c2x, c2y, endX, endY]);
+  }
+  return segs;
+}
+
+/**
+ * Transforme les coordonnées d'une chaîne SVG `d` via une fonction point-à-point,
+ * en normalisant les commandes relatives, H/V et les arcs A en Bézier absolus afin de supporter
+ * toute rotation / mise à l'échelle non-uniforme sans déformer les traits.
+ */
+export function transformSvgPathD(
+  d: string,
+  mapPoint: (pt: VectorPoint) => VectorPoint
+): string {
+  if (!d) return '';
+  const tokens = d.match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/g);
+  if (!tokens || tokens.length === 0) return d;
+
+  const out: string[] = [];
+  let idx = 0;
+  let cmd = '';
+  let curX = 0;
+  let curY = 0;
+  let startX = 0;
+  let startY = 0;
+  let prevCtrlX = 0;
+  let prevCtrlY = 0;
+  let prevCmd = '';
+
+  const isNum = (tok?: string) => Boolean(tok && /^[-.\d]/.test(tok));
+  const nextNum = () => parseFloat(tokens[idx++]);
+  const fmtPt = (x: number, y: number) => {
+    const p = mapPoint({ x, y });
+    return `${Math.round(p.x * 100) / 100} ${Math.round(p.y * 100) / 100}`;
+  };
+
+  while (idx < tokens.length) {
+    if (!isNum(tokens[idx])) {
+      cmd = tokens[idx++];
+      if (cmd === 'Z' || cmd === 'z') {
+        out.push('Z');
+        curX = startX;
+        curY = startY;
+        prevCmd = cmd;
+        continue;
+      }
+    } else if (cmd === 'M') {
+      cmd = 'L';
+    } else if (cmd === 'm') {
+      cmd = 'l';
+    }
+
+    const isRel = cmd === cmd.toLowerCase();
+    const upper = cmd.toUpperCase();
+
+    if (upper === 'M') {
+      const x = nextNum() + (isRel ? curX : 0);
+      const y = nextNum() + (isRel ? curY : 0);
+      curX = x;
+      curY = y;
+      startX = x;
+      startY = y;
+      out.push(`M ${fmtPt(x, y)}`);
+      prevCmd = cmd;
+    } else if (upper === 'L') {
+      const x = nextNum() + (isRel ? curX : 0);
+      const y = nextNum() + (isRel ? curY : 0);
+      curX = x;
+      curY = y;
+      out.push(`L ${fmtPt(x, y)}`);
+      prevCmd = cmd;
+    } else if (upper === 'H') {
+      const x = nextNum() + (isRel ? curX : 0);
+      curX = x;
+      out.push(`L ${fmtPt(curX, curY)}`);
+      prevCmd = cmd;
+    } else if (upper === 'V') {
+      const y = nextNum() + (isRel ? curY : 0);
+      curY = y;
+      out.push(`L ${fmtPt(curX, curY)}`);
+      prevCmd = cmd;
+    } else if (upper === 'Q') {
+      const cx = nextNum() + (isRel ? curX : 0);
+      const cy = nextNum() + (isRel ? curY : 0);
+      const x = nextNum() + (isRel ? curX : 0);
+      const y = nextNum() + (isRel ? curY : 0);
+      prevCtrlX = cx;
+      prevCtrlY = cy;
+      curX = x;
+      curY = y;
+      out.push(`Q ${fmtPt(cx, cy)} ${fmtPt(x, y)}`);
+      prevCmd = cmd;
+    } else if (upper === 'T') {
+      const prevUpper = prevCmd.toUpperCase();
+      const cx = prevUpper === 'Q' || prevUpper === 'T' ? 2 * curX - prevCtrlX : curX;
+      const cy = prevUpper === 'Q' || prevUpper === 'T' ? 2 * curY - prevCtrlY : curY;
+      const x = nextNum() + (isRel ? curX : 0);
+      const y = nextNum() + (isRel ? curY : 0);
+      prevCtrlX = cx;
+      prevCtrlY = cy;
+      curX = x;
+      curY = y;
+      out.push(`Q ${fmtPt(cx, cy)} ${fmtPt(x, y)}`);
+      prevCmd = cmd;
+    } else if (upper === 'C') {
+      const c1x = nextNum() + (isRel ? curX : 0);
+      const c1y = nextNum() + (isRel ? curY : 0);
+      const c2x = nextNum() + (isRel ? curX : 0);
+      const c2y = nextNum() + (isRel ? curY : 0);
+      const x = nextNum() + (isRel ? curX : 0);
+      const y = nextNum() + (isRel ? curY : 0);
+      prevCtrlX = c2x;
+      prevCtrlY = c2y;
+      curX = x;
+      curY = y;
+      out.push(`C ${fmtPt(c1x, c1y)} ${fmtPt(c2x, c2y)} ${fmtPt(x, y)}`);
+      prevCmd = cmd;
+    } else if (upper === 'S') {
+      const prevUpper = prevCmd.toUpperCase();
+      const c1x = prevUpper === 'C' || prevUpper === 'S' ? 2 * curX - prevCtrlX : curX;
+      const c1y = prevUpper === 'C' || prevUpper === 'S' ? 2 * curY - prevCtrlY : curY;
+      const c2x = nextNum() + (isRel ? curX : 0);
+      const c2y = nextNum() + (isRel ? curY : 0);
+      const x = nextNum() + (isRel ? curX : 0);
+      const y = nextNum() + (isRel ? curY : 0);
+      prevCtrlX = c2x;
+      prevCtrlY = c2y;
+      curX = x;
+      curY = y;
+      out.push(`C ${fmtPt(c1x, c1y)} ${fmtPt(c2x, c2y)} ${fmtPt(x, y)}`);
+      prevCmd = cmd;
+    } else if (upper === 'A') {
+      const rx = nextNum();
+      const ry = nextNum();
+      const angle = nextNum();
+      const largeArc = nextNum();
+      const sweep = nextNum();
+      const x = nextNum() + (isRel ? curX : 0);
+      const y = nextNum() + (isRel ? curY : 0);
+      const segs = svgArcToCubicSegments(curX, curY, rx, ry, angle, largeArc, sweep, x, y);
+      for (const [c1x, c1y, c2x, c2y, ex, ey] of segs) {
+        out.push(`C ${fmtPt(c1x, c1y)} ${fmtPt(c2x, c2y)} ${fmtPt(ex, ey)}`);
+      }
+      curX = x;
+      curY = y;
+      prevCmd = cmd;
+    } else {
+      break;
+    }
+  }
+
+  return out.join(' ');
+}
+
+/**
+ * Redimensionne n'importe quel tracé vectoriel (freehand, polyline, rect, cercle, bucket)
+ * d'une boîte englobante `oldBounds` vers `newBounds` SANS modifier l'épaisseur `strokeWidth`.
+ */
+export function scalePathInBounds(
+  p: VectorPath,
+  oldBounds: BoundsRect,
+  newBounds: BoundsRect
+): VectorPath {
+  const safeOldW = Math.max(1e-4, oldBounds.width);
+  const safeOldH = Math.max(1e-4, oldBounds.height);
+  const sx = newBounds.width / safeOldW;
+  const sy = newBounds.height / safeOldH;
+  const mapPoint = (pt: VectorPoint): VectorPoint => ({
+    x: Math.round((newBounds.x + (pt.x - oldBounds.x) * sx) * 100) / 100,
+    y: Math.round((newBounds.y + (pt.y - oldBounds.y) * sy) * 100) / 100,
+  });
+
+  if (p.rect) {
+    const topLeft = mapPoint({ x: p.rect.x, y: p.rect.y });
+    const nextRect: VectorRect = {
+      x: topLeft.x,
+      y: topLeft.y,
+      width: Math.max(2, Math.round(p.rect.width * sx * 100) / 100),
+      height: Math.max(2, Math.round(p.rect.height * sy * 100) / 100),
+      cornerRadius: p.rect.cornerRadius,
+    };
+    return {
+      ...p,
+      rect: nextRect,
+      d: generateRoundedRectPath(nextRect),
+    };
+  }
+
+  if (p.circle) {
+    const nextCenter = mapPoint({ x: p.circle.cx, y: p.circle.cy });
+    const nextRx = Math.max(1.5, p.circle.r * sx);
+    const nextRy = Math.max(1.5, p.circle.r * sy);
+    if (Math.abs(sx - sy) <= 0.015) {
+      const nextR = Math.round(((nextRx + nextRy) / 2) * 100) / 100;
+      return {
+        ...p,
+        circle: { cx: nextCenter.x, cy: nextCenter.y, r: nextR },
+        d: generateCirclePath(nextCenter.x, nextCenter.y, nextR),
+        points: generateCirclePerimeterPoints(nextCenter.x, nextCenter.y, nextR),
+      };
+    }
+    const perimPts = Array.from({ length: 24 }, (_, idx) => {
+      const a = (idx / 24) * Math.PI * 2;
+      return {
+        x: Math.round((nextCenter.x + Math.cos(a) * nextRx) * 10) / 10,
+        y: Math.round((nextCenter.y + Math.sin(a) * nextRy) * 10) / 10,
+      };
+    });
+    return {
+      ...p,
+      type: 'freehand',
+      circle: undefined,
+      points: perimPts,
+      d: generateEllipseCubicPath(nextCenter.x, nextCenter.y, nextRx, nextRy),
+    };
+  }
+
+  if (p.points && p.points.length > 0 && p.type !== 'fill_bucket') {
+    const nextPoints = p.points.map(mapPoint);
+    const isClosed = p.d.trim().endsWith('Z');
+    const nextD =
+      p.type === 'straight' && nextPoints.length >= 2
+        ? generateLinePath(nextPoints[0], nextPoints[nextPoints.length - 1])
+        : p.type === 'polyline'
+        ? pointsToPolylinePath(nextPoints, isClosed)
+        : pointsToSmoothPath(nextPoints, isClosed);
+    return {
+      ...p,
+      points: nextPoints,
+      d: nextD,
+    };
+  }
+
+  return {
+    ...p,
+    d: transformSvgPathD(p.d, mapPoint),
+    points: p.points ? p.points.map(mapPoint) : p.points,
+  };
+}
+
 /**
  * Sous-échantillonne les segments longs (ex: lignes droites à 2 points)
  * afin que la gomme précise puisse couper n'importe quelle portion d'un trait droit.

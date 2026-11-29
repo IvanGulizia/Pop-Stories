@@ -2,7 +2,7 @@ import React from 'react';
 import { DrawingLayer, VectorPath } from '../../types';
 import {
   EvaluatedLayerPose,
-  buildLayerSvgTransform,
+  transformVectorPathByPose,
 } from '../../utils/physics/advancedTimelineSolver';
 
 interface LayeredSvgPathsProps {
@@ -13,7 +13,7 @@ interface LayeredSvgPathsProps {
 
 /**
  * Rend une pile de calques vectoriels dans un repère SVG 200x200 en appliquant
- * optionnellement les poses évaluées d'une Timeline Avancée (transform, opacité, couleur, épaisseur).
+ * optionnellement les poses évaluées d'une Timeline Avancée (transform géométrique sans distorsion de trait, opacité, couleur, épaisseur).
  */
 export const LayeredSvgPaths: React.FC<LayeredSvgPathsProps> = ({
   paths,
@@ -41,12 +41,12 @@ export const LayeredSvgPaths: React.FC<LayeredSvgPathsProps> = ({
         if (layerPaths.length === 0) return null;
 
         const pose = poses?.[layer.id];
-        const svgTransform = pose ? buildLayerSvgTransform(pose) : undefined;
         const opacity = pose ? pose.opacity : layer.opacity ?? 1;
 
         return (
-          <g key={layer.id} opacity={opacity} transform={svgTransform}>
-            {layerPaths.map((p) => {
+          <g key={layer.id} opacity={opacity}>
+            {layerPaths.map((rawPath) => {
+              const p = pose ? transformVectorPathByPose(rawPath, pose) : rawPath;
               const effectiveStroke =
                 pose?.overrideStrokeColor && pose.strokeColor && p.stroke !== 'none'
                   ? pose.strokeColor

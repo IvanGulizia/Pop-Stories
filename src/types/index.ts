@@ -895,6 +895,9 @@ export interface LayerKeyframeTrack {
 
 export interface StateAdvancedTimeline {
   durationSec: number;
+  startTimeSec?: number;
+  endTimeSec?: number;
+  closeLoopToStart?: boolean;
   loopMode: AnimationLoopMode;
   autoPlay: boolean;
   playbackSpeed?: number;

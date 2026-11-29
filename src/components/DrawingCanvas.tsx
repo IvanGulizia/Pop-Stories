@@ -25,10 +25,13 @@ import {
   getPathBounds as sharedGetPathBounds,
   getSelectionBoundingBox,
   translatePath,
-  resizeShapeToRect,
   erasePathsAtPoint,
   eraseWholeStrokesAtPoint,
   findPathStrokeAtPoint,
+  VectorResizeHandleId,
+  BoundsRect,
+  computeResizedBoundsFromHandle,
+  scalePathInBounds,
 } from '../utils/vectorDrawing';
 import {
   FrameHistoryEntry,
@@ -62,8 +65,11 @@ import { DrawingCanvasLayerAnimGizmo } from './drawing/DrawingCanvasLayerAnimGiz
 import { DrawingLayerPoseInspector } from './drawing/DrawingLayerPoseInspector';
 import {
   EvaluatedLayerPose,
-  buildLayerSvgTransform,
   computeLayerBoundsInViewBox,
+  inverseTransformPointByPose,
+  inverseTransformVectorPathByPose,
+  transformPointByPose,
+  transformVectorPathByPose,
 } from '../utils/physics/advancedTimelineSolver';
 
 export { generateRoundedRectPath, pointsToSmoothPath, pointsToPolylinePath };
@@ -116,6 +122,9 @@ interface DrawingCanvasProps {
   frameSyncKey?: string;
   actionsRef?: React.MutableRefObject<DrawingCanvasActionsHandle | null>;
   onHistoryStateChange?: (state: DrawingCanvasHistoryState) => void;
+  onHistoryPush?: () => void;
+  onExternalUndo?: () => void;
+  onExternalRedo?: () => void;
   hideTopHistoryButtons?: boolean;
   // Props Timeline Avancée (Animation de calques intra-état)
   isAdvancedTimelineMode?: boolean;
@@ -123,6 +132,8 @@ interface DrawingCanvasProps {
   playheadTimeSec?: number;
   autoKeyEnabled?: boolean;
   isPlayingPreview?: boolean;
+  showAnimPivot?: boolean;
+  onToggleShowAnimPivot?: () => void;
   activeLayerIdExternal?: string;
   activeKeyframeEasing?: LayerKeyframeEasing;
   onActiveLayerChange?: (layerId: string) => void;
@@ -171,12 +182,17 @@ export function DrawingCanvas({
   frameSyncKey,
   actionsRef,
   onHistoryStateChange,
+  onHistoryPush,
+  onExternalUndo,
+  onExternalRedo,
   hideTopHistoryButtons = false,
   isAdvancedTimelineMode = false,
   advancedLayerPoses,
   playheadTimeSec = 0,
   autoKeyEnabled = true,
   isPlayingPreview = false,
+  showAnimPivot,
+  onToggleShowAnimPivot,
   activeLayerIdExternal,
   activeKeyframeEasing,
   onActiveLayerChange,
@@ -344,6 +360,7 @@ export function DrawingCanvas({
     const activeKey = lastFrameSyncKeyRef.current || '__default__';
     frameHistoriesRef.current.set(activeKey, nextEntry);
     setHistoryVersion((v) => v + 1);
+    onHistoryPushRef.current?.();
   };
 
   const updatePathsWithHistory = (
@@ -419,7 +436,24 @@ export function DrawingCanvas({
     return found ? found.id : null;
   });
   const [cornerRadius, setCornerRadius] = useState<number>(0);
-  const [tool, setTool] = useState<DrawTool>('pencil');
+  const [tool, setTool] = useState<DrawTool>(() => (isAdvancedTimelineMode ? 'select' : 'pencil'));
+  const [advSelectMode, setAdvSelectMode] = useState<'layer' | 'paths'>('layer');
+  const [internalShowAnimPivot, setInternalShowAnimPivot] = useState<boolean>(false);
+  const effectiveShowAnimPivot =
+    showAnimPivot !== undefined ? showAnimPivot : internalShowAnimPivot;
+  const handleToggleAnimPivot = () => {
+    if (onToggleShowAnimPivot) onToggleShowAnimPivot();
+    else setInternalShowAnimPivot((v) => !v);
+  };
+  const prevAdvModeRef = useRef<boolean>(isAdvancedTimelineMode);
+  useEffect(() => {
+    if (isAdvancedTimelineMode && !prevAdvModeRef.current) {
+      setTool('select');
+      setAdvSelectMode('layer');
+      setSelectedPathIds([]);
+    }
+    prevAdvModeRef.current = isAdvancedTimelineMode;
+  }, [isAdvancedTimelineMode]);
   const [colliderType, setColliderType] = useState<ColliderType>(
     initialColliderBounds?.shape || initialColliderType
   );
@@ -503,7 +537,11 @@ export function DrawingCanvas({
   const [currentRect, setCurrentRect] = useState<VectorRect | null>(null);
   const [isDraggingShape, setIsDraggingShape] = useState(false);
   const [dragStartMouse, setDragStartMouse] = useState<VectorPoint | null>(null);
-  const [activeHandle, setActiveHandle] = useState<'nw' | 'ne' | 'se' | 'sw' | null>(null);
+  const [activeHandle, setActiveHandle] = useState<VectorResizeHandleId | null>(null);
+  const resizeSnapshotRef = useRef<{
+    initialBounds: BoundsRect;
+    initialPaths: Map<string, VectorPath>;
+  } | null>(null);
 
   // Active polyline in progress
   const [activePolylinePoints, setActivePolylinePoints] = useState<VectorPoint[]>([]);
@@ -534,6 +572,12 @@ export function DrawingCanvas({
   handleUndoRef.current = handleUndo;
   const handleRedoRef = useRef(handleRedo);
   handleRedoRef.current = handleRedo;
+  const onHistoryPushRef = useRef(onHistoryPush);
+  onHistoryPushRef.current = onHistoryPush;
+  const onExternalUndoRef = useRef(onExternalUndo);
+  onExternalUndoRef.current = onExternalUndo;
+  const onExternalRedoRef = useRef(onExternalRedo);
+  onExternalRedoRef.current = onExternalRedo;
   const updatePathsWithHistoryRef = useRef(updatePathsWithHistory);
   updatePathsWithHistoryRef.current = updatePathsWithHistory;
 
@@ -583,14 +627,17 @@ export function DrawingCanvas({
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         if (e.shiftKey) {
           e.preventDefault();
-          handleRedoRef.current();
+          if (onExternalRedoRef.current) onExternalRedoRef.current();
+          else handleRedoRef.current();
         } else {
           e.preventDefault();
-          handleUndoRef.current();
+          if (onExternalUndoRef.current) onExternalUndoRef.current();
+          else handleUndoRef.current();
         }
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
-        handleRedoRef.current();
+        if (onExternalRedoRef.current) onExternalRedoRef.current();
+        else handleRedoRef.current();
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIdsRef.current.length > 0) {
         e.preventDefault();
         const updated = pathsRef.current.filter((p) => !selectedIdsRef.current.includes(p.id));
@@ -922,11 +969,45 @@ export function DrawingCanvas({
 
   const fallbackLayerId = layers[layers.length - 1]?.id || 'layer-1';
 
+  const getActiveLayerPose = (layerId = activeLayerId): EvaluatedLayerPose | undefined =>
+    isAdvancedTimelineMode ? advancedLayerPoses?.[layerId] : undefined;
+
+  const toLayerLocalPt = (pt: VectorPoint, layerId = activeLayerId): VectorPoint => {
+    const pose = getActiveLayerPose(layerId);
+    return pose ? inverseTransformPointByPose(pt, pose) : pt;
+  };
+
+  const toLayerLocalPath = (newPath: VectorPath, layerId = activeLayerId): VectorPath => {
+    const pose = getActiveLayerPose(layerId);
+    return pose ? inverseTransformVectorPathByPose(newPath, pose) : newPath;
+  };
+
+  const handleSelectAllOnActiveLayer = () => {
+    const layerIds = pathsRef.current
+      .filter((p) => (p.layerId || fallbackLayerId) === activeLayerId)
+      .map((p) => p.id);
+    setTool('select');
+    setAdvSelectMode('paths');
+    setSelectedPathIds(layerIds);
+  };
+
+  const handleBakeLayerPoseToPaths = (layerId: string) => {
+    const pose = advancedLayerPoses?.[layerId];
+    if (!pose) return;
+    const updated = pathsRef.current.map((p) => {
+      if ((p.layerId || fallbackLayerId) !== layerId) return p;
+      return transformVectorPathByPose(p, pose);
+    });
+    updatePathsWithHistory(updated);
+    onResetLayerPose?.(layerId);
+  };
+
   // Partial eraser execution (partagé)
   const applyPartialEraser = (pt: VectorPoint, radius = Math.max(8, strokeWidth * 1.5)) => {
+    const localPt = toLayerLocalPt(pt);
     const { nextPaths, changed } = erasePathsAtPoint(
       pathsRef.current,
-      pt,
+      localPt,
       radius,
       activeLayerId,
       fallbackLayerId
@@ -940,9 +1021,10 @@ export function DrawingCanvas({
 
   // Whole-stroke drag eraser execution (partagé)
   const applyStrokeEraser = (pt: VectorPoint, radius = 8) => {
+    const localPt = toLayerLocalPt(pt);
     const { nextPaths, changed } = eraseWholeStrokesAtPoint(
       pathsRef.current,
-      pt,
+      localPt,
       radius,
       activeLayerId,
       fallbackLayerId
@@ -996,6 +1078,9 @@ export function DrawingCanvas({
     }
 
     if (tool === 'select') {
+      if (isAdvancedTimelineMode && advSelectMode === 'layer') {
+        return;
+      }
       if (!e.shiftKey) {
         setSelectedPathIds([]);
       }
@@ -1012,6 +1097,7 @@ export function DrawingCanvas({
     }
 
     if (tool === 'bucket') {
+      const localPt = toLayerLocalPt(pt);
       // Si l'utilisateur clique directement sur le contour/bordure d'un tracé ou d'une forme visible et déverrouillée,
       // recolorer le contour avec la couleur de contour active (ou de remplissage en secours)
       const currentPaths = pathsRef.current;
@@ -1019,7 +1105,12 @@ export function DrawingCanvas({
         .reverse()
         .filter((l) => l.visible && !l.locked)
         .flatMap((l) =>
-          currentPaths.filter((p) => (p.layerId || fallbackLayerId) === l.id)
+          currentPaths
+            .filter((p) => (p.layerId || fallbackLayerId) === l.id)
+            .map((p) => {
+              const lPose = getActiveLayerPose(l.id);
+              return lPose ? transformVectorPathByPose(p, lPose) : p;
+            })
         );
       const hitStrokePath = findPathStrokeAtPoint(pt, orderedVisibleUnlockedPaths, 3.5);
       if (hitStrokePath) {
@@ -1056,7 +1147,8 @@ export function DrawingCanvas({
           : strokeColor !== 'none'
           ? selectedStrokePaletteId || undefined
           : 'pal-1';
-      const result = applyBucketFill(pt.x, pt.y, currentPaths, activeColor, activeLayerId);
+      const activeOnlyRaw = currentPaths.filter((p) => (p.layerId || fallbackLayerId) === activeLayerId);
+      const result = applyBucketFill(localPt.x, localPt.y, activeOnlyRaw, activeColor, activeLayerId);
       if (result) {
         if (result.type === 'update_path') {
           const updated = currentPaths.map((p) =>
@@ -1217,7 +1309,7 @@ export function DrawingCanvas({
       return;
     }
 
-    // Select Tool: Marquee drag or multi-shape translation
+    // Select Tool: Marquee drag, multi-shape translation, or 8-handle scaling
     if (tool === 'select') {
       if (isMarqueeSelecting && startPoint) {
         const mx = Math.min(startPoint.x, pt.x);
@@ -1228,7 +1320,11 @@ export function DrawingCanvas({
 
         const hitIds: string[] = [];
         paths.forEach((p) => {
-          const b = getPathBounds(p);
+          const pLayerId = p.layerId || fallbackLayerId;
+          if (isAdvancedTimelineMode && pLayerId !== activeLayerId) return;
+          const pose = getActiveLayerPose(pLayerId);
+          const rendered = pose ? transformVectorPathByPose(p, pose) : p;
+          const b = getPathBounds(rendered);
           if (
             b.x < mx + mw &&
             b.x + b.width > mx &&
@@ -1248,8 +1344,10 @@ export function DrawingCanvas({
       }
 
       if (isDraggingShape && dragStartMouse && selectedPathIds.length > 0) {
-        const dx = pt.x - dragStartMouse.x;
-        const dy = pt.y - dragStartMouse.y;
+        const prevLocal = toLayerLocalPt(dragStartMouse);
+        const curLocal = toLayerLocalPt(pt);
+        const dx = curLocal.x - prevLocal.x;
+        const dy = curLocal.y - prevLocal.y;
         if (Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01) {
           hasMutatedDuringDragRef.current = true;
           const updated = pathsRef.current.map((p) =>
@@ -1261,45 +1359,22 @@ export function DrawingCanvas({
         return;
       }
 
-      // Handle corner resizing when 1 rect or circle is selected
-      if (activeHandle && primarySelectedPath && (primarySelectedPath.rect || primarySelectedPath.circle) && selectedPathIds.length === 1) {
-        const b = primarySelectedPath.rect
-          ? primarySelectedPath.rect
-          : getPathBounds(primarySelectedPath);
-        let newX = b.x;
-        let newY = b.y;
-        let newW = b.width;
-        let newH = b.height;
-
-        if (activeHandle === 'se') {
-          newW = pt.x - b.x;
-          newH = pt.y - b.y;
-        } else if (activeHandle === 'sw') {
-          newW = b.x + b.width - pt.x;
-          newX = pt.x;
-          newH = pt.y - b.y;
-        } else if (activeHandle === 'ne') {
-          newW = pt.x - b.x;
-          newH = b.y + b.height - pt.y;
-          newY = pt.y;
-        } else if (activeHandle === 'nw') {
-          newW = b.x + b.width - pt.x;
-          newX = pt.x;
-          newH = b.y + b.height - pt.y;
-          newY = pt.y;
-        }
-
-        const newRect: VectorRect = {
-          x: newX,
-          y: newY,
-          width: newW,
-          height: newH,
-          cornerRadius: primarySelectedPath.rect?.cornerRadius,
-        };
+      // 8-handle resizing for any single or multi-path vector selection (no stroke distortion)
+      if (activeHandle && resizeSnapshotRef.current && selectedPathIds.length > 0) {
+        const { initialBounds, initialPaths: initMap } = resizeSnapshotRef.current;
+        const localPt = toLayerLocalPt(pt);
+        const nextBounds = computeResizedBoundsFromHandle({
+          handle: activeHandle,
+          initialBounds,
+          point: localPt,
+          shiftKey: e.shiftKey,
+          altKey: e.altKey,
+        });
         hasMutatedDuringDragRef.current = true;
-        const updated = pathsRef.current.map((p) =>
-          p.id === primarySelectedPath.id ? resizeShapeToRect(p, newRect) : p
-        );
+        const updated = pathsRef.current.map((p) => {
+          const orig = initMap.get(p.id);
+          return orig ? scalePathInBounds(orig, initialBounds, nextBounds) : p;
+        });
         commitPaths(updated);
         return;
       }
@@ -1392,6 +1467,7 @@ export function DrawingCanvas({
     if (isDraggingShape || activeHandle) {
       setIsDraggingShape(false);
       setActiveHandle(null);
+      resizeSnapshotRef.current = null;
       setDragStartMouse(null);
       if (hasMutatedDuringDragRef.current) {
         hasMutatedDuringDragRef.current = false;
@@ -1409,7 +1485,7 @@ export function DrawingCanvas({
 
     if (tool === 'pencil' && activeStrokePoints.length > 0) {
       const d = pointsToSmoothPath(activeStrokePoints, false);
-      const newPath: VectorPath = {
+      const rawPath: VectorPath = {
         id: `path-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
         d,
         stroke: strokeColor === 'none' ? '#000000' : strokeColor,
@@ -1420,11 +1496,11 @@ export function DrawingCanvas({
         points: activeStrokePoints,
         layerId: activeLayerId,
       };
-      const updated = [...basePaths, newPath];
+      const updated = [...basePaths, toLayerLocalPath(rawPath)];
       updatePathsWithHistory(updated);
     } else if (tool === 'line' && startPoint && currentPoint) {
       if (Math.hypot(currentPoint.x - startPoint.x, currentPoint.y - startPoint.y) >= 1.5) {
-        const newPath: VectorPath = {
+        const rawPath: VectorPath = {
           id: `path-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
           d: generateLinePath(startPoint, currentPoint),
           stroke: strokeColor === 'none' ? '#000000' : strokeColor,
@@ -1435,14 +1511,14 @@ export function DrawingCanvas({
           points: [startPoint, currentPoint],
           layerId: activeLayerId,
         };
-        updatePathsWithHistory([...basePaths, newPath]);
+        updatePathsWithHistory([...basePaths, toLayerLocalPath(rawPath)]);
       }
     } else if (tool === 'circle' && startPoint && currentPoint) {
       const cx = (startPoint.x + currentPoint.x) / 2;
       const cy = (startPoint.y + currentPoint.y) / 2;
       const r = Math.hypot(currentPoint.x - startPoint.x, currentPoint.y - startPoint.y) / 2;
       if (r >= 2) {
-        const newPath: VectorPath = {
+        const rawPath: VectorPath = {
           id: `path-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
           d: generateCirclePath(cx, cy, r),
           stroke: strokeColor,
@@ -1455,15 +1531,16 @@ export function DrawingCanvas({
           points: generateCirclePerimeterPoints(cx, cy, r),
           layerId: activeLayerId,
         };
-        const updated = [...basePaths, newPath];
-        setSelectedPathIds([newPath.id]);
+        const updated = [...basePaths, toLayerLocalPath(rawPath)];
+        setSelectedPathIds([rawPath.id]);
+        if (isAdvancedTimelineMode) setAdvSelectMode('paths');
         updatePathsWithHistory(updated);
       }
     } else if (tool === 'lasso_fill' && activeStrokePoints.length > 1) {
       const d = pointsToSmoothPath(activeStrokePoints, true);
       const effectiveFill = fillColor !== 'none' ? fillColor : strokeColor;
       const effectiveFillId = fillColor !== 'none' ? selectedFillPaletteId : selectedStrokePaletteId;
-      const newPath: VectorPath = {
+      const rawPath: VectorPath = {
         id: `path-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
         d,
         stroke: strokeColor,
@@ -1475,11 +1552,11 @@ export function DrawingCanvas({
         points: activeStrokePoints,
         layerId: activeLayerId,
       };
-      const updated = [...basePaths, newPath];
+      const updated = [...basePaths, toLayerLocalPath(rawPath)];
       updatePathsWithHistory(updated);
     } else if (tool === 'rectangle' && currentRect && Math.abs(currentRect.width) > 4) {
       const d = generateRoundedRectPath(currentRect);
-      const newPath: VectorPath = {
+      const rawPath: VectorPath = {
         id: `path-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
         d,
         stroke: strokeColor,
@@ -1491,9 +1568,10 @@ export function DrawingCanvas({
         rect: currentRect,
         layerId: activeLayerId,
       };
-      const updated = [...basePaths, newPath];
-      setSelectedPathIds([newPath.id]);
+      const updated = [...basePaths, toLayerLocalPath(rawPath)];
+      setSelectedPathIds([rawPath.id]);
       setTool('select');
+      if (isAdvancedTimelineMode) setAdvSelectMode('paths');
       updatePathsWithHistory(updated);
     }
 
@@ -1510,7 +1588,7 @@ export function DrawingCanvas({
       return;
     }
     const d = pointsToPolylinePath(activePolylinePoints, closed);
-    const newPath: VectorPath = {
+    const rawPath: VectorPath = {
       id: `path-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       d,
       stroke: strokeColor === 'none' ? '#6366f1' : strokeColor,
@@ -1522,10 +1600,11 @@ export function DrawingCanvas({
       points: activePolylinePoints,
       layerId: activeLayerId,
     };
-    const updated = [...pathsRef.current, newPath];
+    const updated = [...pathsRef.current, toLayerLocalPath(rawPath)];
     setActivePolylinePoints([]);
-    setSelectedPathIds([newPath.id]);
+    setSelectedPathIds([rawPath.id]);
     setTool('select');
+    if (isAdvancedTimelineMode) setAdvSelectMode('paths');
     updatePathsWithHistory(updated);
   };
 
@@ -1699,8 +1778,8 @@ export function DrawingCanvas({
           hideTopHistoryButtons={hideTopHistoryButtons}
           canUndo={historyEntryRef.current.index > 0}
           canRedo={historyEntryRef.current.index < historyEntryRef.current.stack.length - 1}
-          onUndo={handleUndo}
-          onRedo={handleRedo}
+          onUndo={onExternalUndo || handleUndo}
+          onRedo={onExternalRedo || handleRedo}
           hasReferenceGuide={Boolean(activeReferenceGuide)}
           guideOpacity={guideOpacity}
           onToggleGuide={() => setGuideOpacity(guideOpacity > 0 ? 0 : 0.45)}
@@ -1717,6 +1796,49 @@ export function DrawingCanvas({
           onFinishPolyline={() => finishPolyline(false)}
           pathCount={paths.length}
         />
+
+        {/* Sélecteur rapide en mode Timeline Avancée + Outil Sélection : Animer (Clés) vs Éditer (Calque / Tracés) */}
+        {isAdvancedTimelineMode && tool === 'select' && (
+          <div className="mb-2 flex items-center gap-1.5 bg-white border border-slate-200 px-2 py-1 rounded-xl shadow-2xs shrink-0 flex-wrap justify-center">
+            <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200">
+              <button
+                type="button"
+                onClick={() => {
+                  setAdvSelectMode('layer');
+                  setSelectedPathIds([]);
+                }}
+                className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                  advSelectMode === 'layer'
+                    ? 'bg-indigo-600 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+                title="Transformer la pose du calque (crée/édite les keyframes d'animation)"
+              >
+                Animer le calque (Clés)
+              </button>
+              <button
+                type="button"
+                onClick={() => setAdvSelectMode('paths')}
+                className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                  advSelectMode === 'paths'
+                    ? 'bg-indigo-600 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+                title="Sélectionner et transformer directement les tracés du dessin sans créer de keyframes"
+              >
+                Éditer les tracés
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={handleSelectAllOnActiveLayer}
+              className="px-2 py-0.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-bold cursor-pointer transition-colors"
+              title="Sélectionner tous les tracés du calque actif pour les modifier globalement sans point clé"
+            >
+              Tout le calque
+            </button>
+          </div>
+        )}
 
         {/* SVG Drawing Canvas */}
         <div className="flex-1 w-full flex items-center justify-center relative">
@@ -1830,25 +1952,35 @@ export function DrawingCanvas({
               </g>
             )}
 
-            {/* Tracés existants groupés par calques (rendus de bas en haut) */}
+            {/* Tracés existants groupés par calques (transformés géométriquement pour conserver une épaisseur de trait parfaitement isotrope) */}
             {[...layers].reverse().map((layer) => {
               if (!layer.visible) return null;
               const layerPaths = paths.filter(
                 (p) => (p.layerId || layers[layers.length - 1]?.id || 'layer-1') === layer.id
               );
               const advPose = isAdvancedTimelineMode ? advancedLayerPoses?.[layer.id] : undefined;
-              const advTransform = advPose ? buildLayerSvgTransform(advPose) : undefined;
               const layerOpacity = advPose ? advPose.opacity : layer.opacity ?? 1;
+              const isLayerAnimGizmoBlocking =
+                isAdvancedTimelineMode &&
+                !isPlayingPreview &&
+                tool === 'select' &&
+                advSelectMode === 'layer' &&
+                layer.id === activeLayerId;
 
               return (
                 <g
                   key={layer.id}
                   id={`canvas-layer-${layer.id}`}
                   opacity={layerOpacity}
-                  transform={advTransform}
-                  style={{ pointerEvents: layer.locked || isPlayingPreview ? 'none' : 'auto' }}
+                  style={{
+                    pointerEvents:
+                      layer.locked || isPlayingPreview || isLayerAnimGizmoBlocking
+                        ? 'none'
+                        : 'auto',
+                  }}
                 >
-                  {layerPaths.map((p) => {
+                  {layerPaths.map((rawPath) => {
+                    const p = advPose ? transformVectorPathByPose(rawPath, advPose) : rawPath;
                     const isSelectMode = tool === 'select' && !layer.locked && !isPlayingPreview;
                     const isEraserStroke = tool === 'eraser_stroke' && !layer.locked && !isPlayingPreview;
                     const effectiveStroke =
@@ -1885,20 +2017,36 @@ export function DrawingCanvas({
                               : 'hover:opacity-90 cursor-pointer'
                             : ''
                         }`}
-                        onClick={(e) => !layer.locked && handleShapeClick(p, e)}
+                        onClick={(e) => {
+                          if (layer.locked) return;
+                          if (isAdvancedTimelineMode && tool === 'select' && advSelectMode === 'layer') {
+                            e.stopPropagation();
+                            selectActiveLayer(layer.id);
+                            return;
+                          }
+                          handleShapeClick(rawPath, e);
+                        }}
                         onPointerDown={(e) => {
                           if (layer.locked || isPlayingPreview) return;
+                          if (isAdvancedTimelineMode && tool === 'select' && advSelectMode === 'layer') {
+                            e.stopPropagation();
+                            selectActiveLayer(layer.id);
+                            return;
+                          }
                           if (tool === 'select') {
                             e.stopPropagation();
+                            if (isAdvancedTimelineMode && layer.id !== activeLayerId) {
+                              selectActiveLayer(layer.id);
+                            }
                             try {
                               (e.target as Element).setPointerCapture?.(e.pointerId);
                             } catch (_) {}
-                            if (e.shiftKey) {
+                            if (e.shiftKey && (!isAdvancedTimelineMode || layer.id === activeLayerId)) {
                               setSelectedPathIds((prev) =>
                                 prev.includes(p.id) ? prev.filter((id) => id !== p.id) : [...prev, p.id]
                               );
                             } else {
-                              if (!selectedPathIds.includes(p.id)) {
+                              if (!selectedPathIds.includes(p.id) || (isAdvancedTimelineMode && layer.id !== activeLayerId)) {
                                 setSelectedPathIds([p.id]);
                               }
                             }
@@ -1914,9 +2062,11 @@ export function DrawingCanvas({
               );
             })}
 
-            {/* Gizmo de pose directe du calque actif en mode Timeline Avancée */}
+            {/* Gizmo de pose directe du calque actif : affiché uniquement avec l'outil Sélection en mode Animer */}
             {isAdvancedTimelineMode &&
               !isPlayingPreview &&
+              tool === 'select' &&
+              advSelectMode === 'layer' &&
               activeLayer &&
               activeLayer.visible &&
               !activeLayer.locked &&
@@ -1926,6 +2076,7 @@ export function DrawingCanvas({
                   layerId={activeLayer.id}
                   bounds={computeLayerBoundsInViewBox(paths, activeLayer.id, layers)}
                   pose={advancedLayerPoses[activeLayer.id]}
+                  showAnimPivot={effectiveShowAnimPivot}
                   getSVGCoordinates={getSVGCoordinates}
                   onPoseChange={(patch, commitHistory) =>
                     onLayerPoseChange(activeLayer.id, patch, commitHistory)
@@ -2054,121 +2205,120 @@ export function DrawingCanvas({
               />
             )}
 
-            {/* Cadre de sélection discret (ne recouvre jamais la couleur ni l'épaisseur réelle du trait) */}
-            {tool === 'select' && selectedBounds && selectedPathIds.length > 0 && (
-              <g className="select-none">
-                {selectedPathIds.length > 1 &&
-                  paths
-                    .filter((p) => selectedPathIds.includes(p.id))
-                    .map((p) => {
-                      const b = sharedGetPathBounds(p);
+            {/* Cadre de sélection vectoriel 8 poignées (rendu sans déformation SVG même si le calque est tourné/étiré) */}
+            {tool === 'select' &&
+              selectedBounds &&
+              selectedPathIds.length > 0 &&
+              (!isAdvancedTimelineMode || advSelectMode === 'paths') && (() => {
+                const selPose = isAdvancedTimelineMode ? getActiveLayerPose(activeLayerId) : undefined;
+                const mapSelPt = (pt: VectorPoint) =>
+                  selPose ? transformPointByPose(pt, selPose) : pt;
+                const bx = selectedBounds.x - 2;
+                const by = selectedBounds.y - 2;
+                const bw = selectedBounds.width + 4;
+                const bh = selectedBounds.height + 4;
+                const boxCorners = [
+                  mapSelPt({ x: bx, y: by }),
+                  mapSelPt({ x: bx + bw, y: by }),
+                  mapSelPt({ x: bx + bw, y: by + bh }),
+                  mapSelPt({ x: bx, y: by + bh }),
+                ];
+                const boxPoly = boxCorners.map((c) => `${c.x},${c.y}`).join(' ');
+                const selHandles: { id: VectorResizeHandleId; pt: VectorPoint; cursor: string; isEdge: boolean }[] = [
+                  { id: 'nw', pt: mapSelPt({ x: bx, y: by }), cursor: 'cursor-nwse-resize', isEdge: false },
+                  { id: 'n', pt: mapSelPt({ x: bx + bw / 2, y: by }), cursor: 'cursor-ns-resize', isEdge: true },
+                  { id: 'ne', pt: mapSelPt({ x: bx + bw, y: by }), cursor: 'cursor-nesw-resize', isEdge: false },
+                  { id: 'e', pt: mapSelPt({ x: bx + bw, y: by + bh / 2 }), cursor: 'cursor-ew-resize', isEdge: true },
+                  { id: 'se', pt: mapSelPt({ x: bx + bw, y: by + bh }), cursor: 'cursor-nwse-resize', isEdge: false },
+                  { id: 's', pt: mapSelPt({ x: bx + bw / 2, y: by + bh }), cursor: 'cursor-ns-resize', isEdge: true },
+                  { id: 'sw', pt: mapSelPt({ x: bx, y: by + bh }), cursor: 'cursor-nesw-resize', isEdge: false },
+                  { id: 'w', pt: mapSelPt({ x: bx, y: by + bh / 2 }), cursor: 'cursor-ew-resize', isEdge: true },
+                ];
+                const selRot = selPose?.rotation || 0;
+
+                return (
+                  <g className="select-none">
+                    {selectedPathIds.length > 1 &&
+                      paths
+                        .filter((p) => selectedPathIds.includes(p.id))
+                        .map((p) => {
+                          const pPose = isAdvancedTimelineMode ? getActiveLayerPose(p.layerId || fallbackLayerId) : undefined;
+                          const renderedP = pPose ? transformVectorPathByPose(p, pPose) : p;
+                          const b = sharedGetPathBounds(renderedP);
+                          return (
+                            <rect
+                              key={`sel-sub-${p.id}`}
+                              x={b.x - 1.5}
+                              y={b.y - 1.5}
+                              width={b.width + 3}
+                              height={b.height + 3}
+                              fill="none"
+                              stroke="rgba(99,102,241,0.35)"
+                              strokeWidth="0.65"
+                              strokeDasharray="2.5 2.5"
+                              className="pointer-events-none"
+                            />
+                          );
+                        })}
+                    <polygon
+                      points={boxPoly}
+                      fill="transparent"
+                      stroke="rgba(99,102,241,0.65)"
+                      strokeWidth="0.9"
+                      strokeDasharray="3 2.5"
+                      className="cursor-move"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        try {
+                          (e.target as Element).setPointerCapture?.(e.pointerId);
+                        } catch (_) {}
+                        hasMutatedDuringDragRef.current = false;
+                        setIsDraggingShape(true);
+                        setDragStartMouse(getSVGCoordinates(e));
+                      }}
+                    />
+
+                    {/* 8 poignées de mise à l'échelle (Shift = proportionnel, Alt = depuis le centre) */}
+                    {selHandles.map((h) => {
+                      const size = h.isEdge ? 5 : 6;
                       return (
                         <rect
-                          key={`sel-sub-${p.id}`}
-                          x={b.x - 1.5}
-                          y={b.y - 1.5}
-                          width={b.width + 3}
-                          height={b.height + 3}
-                          fill="none"
-                          stroke="rgba(99,102,241,0.35)"
-                          strokeWidth="0.65"
-                          strokeDasharray="2.5 2.5"
-                          className="pointer-events-none"
+                          key={`sel-h-${h.id}`}
+                          x={h.pt.x - size / 2}
+                          y={h.pt.y - size / 2}
+                          width={size}
+                          height={size}
+                          rx={h.isEdge ? 2.5 : 1}
+                          transform={selRot !== 0 ? `rotate(${selRot} ${h.pt.x} ${h.pt.y})` : undefined}
+                          fill={activeHandle === h.id ? '#4f46e5' : '#ffffff'}
+                          stroke="#6366f1"
+                          strokeWidth="1.25"
+                          className={h.cursor}
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            try {
+                              (e.target as Element).setPointerCapture?.(e.pointerId);
+                            } catch (_) {}
+                            const initMap = new Map<string, VectorPath>();
+                            for (const item of pathsRef.current) {
+                              if (selectedPathIds.includes(item.id)) {
+                                initMap.set(item.id, JSON.parse(JSON.stringify(item)));
+                              }
+                            }
+                            resizeSnapshotRef.current = {
+                              initialBounds: { ...selectedBounds },
+                              initialPaths: initMap,
+                            };
+                            hasMutatedDuringDragRef.current = false;
+                            setActiveHandle(h.id);
+                            setDragStartMouse(getSVGCoordinates(e));
+                          }}
                         />
                       );
                     })}
-                <rect
-                  x={selectedBounds.x - 2}
-                  y={selectedBounds.y - 2}
-                  width={selectedBounds.width + 4}
-                  height={selectedBounds.height + 4}
-                  fill="transparent"
-                  stroke="rgba(99,102,241,0.65)"
-                  strokeWidth="0.9"
-                  strokeDasharray="3 2.5"
-                  className="cursor-move"
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    try {
-                      (e.target as Element).setPointerCapture?.(e.pointerId);
-                    } catch (_) {}
-                    hasMutatedDuringDragRef.current = false;
-                    setIsDraggingShape(true);
-                    setDragStartMouse(getSVGCoordinates(e));
-                  }}
-                />
-
-                {/* Show compact corner resize handles if single rect or circle is selected */}
-                {selectedPathIds.length === 1 && (primarySelectedPath?.rect || primarySelectedPath?.circle) && (
-                  <>
-                    <rect
-                      x={selectedBounds.x - 5}
-                      y={selectedBounds.y - 5}
-                      width="6"
-                      height="6"
-                      rx="1"
-                      fill="#ffffff"
-                      stroke="#6366f1"
-                      strokeWidth="1.25"
-                      className="cursor-nwse-resize"
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        setActiveHandle('nw');
-                        setDragStartMouse(getSVGCoordinates(e));
-                      }}
-                    />
-                    <rect
-                      x={selectedBounds.x + selectedBounds.width - 1}
-                      y={selectedBounds.y - 5}
-                      width="6"
-                      height="6"
-                      rx="1"
-                      fill="#ffffff"
-                      stroke="#6366f1"
-                      strokeWidth="1.25"
-                      className="cursor-nesw-resize"
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        setActiveHandle('ne');
-                        setDragStartMouse(getSVGCoordinates(e));
-                      }}
-                    />
-                    <rect
-                      x={selectedBounds.x + selectedBounds.width - 1}
-                      y={selectedBounds.y + selectedBounds.height - 1}
-                      width="6"
-                      height="6"
-                      rx="1"
-                      fill="#ffffff"
-                      stroke="#6366f1"
-                      strokeWidth="1.25"
-                      className="cursor-nwse-resize"
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        setActiveHandle('se');
-                        setDragStartMouse(getSVGCoordinates(e));
-                      }}
-                    />
-                    <rect
-                      x={selectedBounds.x - 5}
-                      y={selectedBounds.y + selectedBounds.height - 1}
-                      width="6"
-                      height="6"
-                      rx="1"
-                      fill="#ffffff"
-                      stroke="#6366f1"
-                      strokeWidth="1.25"
-                      className="cursor-nesw-resize"
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        setActiveHandle('sw');
-                        setDragStartMouse(getSVGCoordinates(e));
-                      }}
-                    />
-                  </>
-                )}
-              </g>
-            )}
+                  </g>
+                );
+              })()}
 
             {/* Repère de position réelle du curseur (Point d'impact Hotspot) */}
             {showHotspot && (
@@ -2207,9 +2357,9 @@ export function DrawingCanvas({
                 </g>
               </g>
             )}
-            {/* Aperçu du Collider actif au-dessus du dessin (Auto ou Manuel interactif) */}
+            {/* Aperçu du Collider actif au-dessus du dessin (masqué automatiquement en mode Timeline Avancée pour alléger la vue) */}
             <DrawingCanvasColliderOverlay
-              showColliderPreview={showColliderPreview}
+              showColliderPreview={isAdvancedTimelineMode ? false : showColliderPreview}
               isSharedColliderEntity={isSharedColliderEntity}
               isReferenceStateForSharedCollider={isReferenceStateForSharedCollider}
               overrideCollider={overrideCollider}
@@ -2302,6 +2452,8 @@ export function DrawingCanvas({
                 playheadTimeSec={playheadTimeSec}
                 autoKeyEnabled={autoKeyEnabled}
                 isPlayingPreview={isPlayingPreview}
+                showAnimPivot={effectiveShowAnimPivot}
+                onToggleShowAnimPivot={handleToggleAnimPivot}
                 activeKeyframeEasing={activeKeyframeEasing}
                 onPoseChange={(patch, commitHistory) =>
                   onLayerPoseChange(activeLayer.id, patch, commitHistory)
@@ -2309,6 +2461,7 @@ export function DrawingCanvas({
                 onUpsertKeyframe={() => onUpsertLayerKeyframe?.(activeLayer.id)}
                 onDeleteActiveKeyframe={() => onDeleteActiveLayerKeyframe?.(activeLayer.id)}
                 onResetPose={() => onResetLayerPose?.(activeLayer.id)}
+                onBakePoseToPaths={() => handleBakeLayerPoseToPaths(activeLayer.id)}
               />
             )}
 
@@ -2461,8 +2614,8 @@ export function DrawingCanvas({
         <div className="flex items-center gap-1.5 pt-2 border-t border-slate-200 shrink-0">
           <button
             type="button"
-            onClick={handleUndo}
-            disabled={historyEntryRef.current.index <= 0}
+            onClick={onExternalUndo || handleUndo}
+            disabled={!onExternalUndo && historyEntryRef.current.index <= 0}
             className="flex-1 py-1.5 px-2 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 disabled:opacity-40 rounded-xl border border-slate-200 transition-colors flex items-center justify-center gap-1 cursor-pointer shadow-2xs active:scale-95"
             title="Annuler (Ctrl+Z)"
           >
@@ -2470,8 +2623,8 @@ export function DrawingCanvas({
           </button>
           <button
             type="button"
-            onClick={handleRedo}
-            disabled={historyEntryRef.current.index >= historyEntryRef.current.stack.length - 1}
+            onClick={onExternalRedo || handleRedo}
+            disabled={!onExternalRedo && historyEntryRef.current.index >= historyEntryRef.current.stack.length - 1}
             className="flex-1 py-1.5 px-2 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 disabled:opacity-40 rounded-xl border border-slate-200 transition-colors flex items-center justify-center gap-1 cursor-pointer shadow-2xs active:scale-95"
             title="Rétablir (Ctrl+Y)"
           >

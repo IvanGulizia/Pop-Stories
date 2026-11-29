@@ -7,7 +7,19 @@ import {
   LayerKeyframeTrack,
   StateAdvancedTimeline,
   VectorPath,
+  VectorPoint,
 } from '../../types';
+import {
+  generateCirclePath,
+  generateCirclePerimeterPoints,
+  generateEllipseCubicPath,
+  generateLinePath,
+  generateRoundedRectPath,
+  generateRoundedRectQuadraticPath,
+  pointsToPolylinePath,
+  pointsToSmoothPath,
+  transformSvgPathD,
+} from '../vectorDrawing';
 
 export const KEYFRAME_TIME_SNAP_TOLERANCE_SEC = 0.025;
 export const ADVANCED_TIMELINE_VIEWBOX_SIZE = 200;
@@ -106,11 +118,48 @@ export function cloneAdvancedTimeline(
   return JSON.parse(JSON.stringify(tl));
 }
 
+export interface TimelineActiveRange {
+  duration: number;
+  startSec: number;
+  endSec: number;
+  span: number;
+}
+
+export function resolveTimelineActiveRange(
+  timeline?: Partial<StateAdvancedTimeline> | null
+): TimelineActiveRange {
+  const duration = Math.max(0.1, Math.min(60, Math.round((timeline?.durationSec || 2) * 100) / 100));
+  const minSpan = Math.min(0.05, duration);
+  const rawStart =
+    typeof timeline?.startTimeSec === 'number' && Number.isFinite(timeline.startTimeSec)
+      ? timeline.startTimeSec
+      : 0;
+  const startSec = Math.max(
+    0,
+    Math.min(Math.max(0, duration - minSpan), Math.round(rawStart * 100) / 100)
+  );
+  const rawEnd =
+    typeof timeline?.endTimeSec === 'number' && Number.isFinite(timeline.endTimeSec)
+      ? timeline.endTimeSec
+      : duration;
+  const endSec = Math.max(
+    Math.min(duration, startSec + minSpan),
+    Math.min(duration, Math.round(rawEnd * 100) / 100)
+  );
+  return {
+    duration,
+    startSec,
+    endSec,
+    span: Math.max(minSpan, Math.round((endSec - startSec) * 100) / 100),
+  };
+}
+
 export function normalizeAdvancedTimeline(
   tl?: StateAdvancedTimeline | null
 ): StateAdvancedTimeline {
   const base = tl || createDefaultAdvancedTimeline();
-  const durationSec = Math.max(0.1, Math.min(60, Math.round((base.durationSec || 2) * 100) / 100));
+  const range = resolveTimelineActiveRange(base);
+  const durationSec = range.duration;
   const loopMode: AnimationLoopMode =
     base.loopMode === 'ping_pong' || base.loopMode === 'once' ? base.loopMode : 'loop';
   const playbackSpeed =
@@ -136,6 +185,9 @@ export function normalizeAdvancedTimeline(
 
   return {
     durationSec,
+    ...(range.startSec > 0 || base.startTimeSec !== undefined ? { startTimeSec: range.startSec } : {}),
+    ...(range.endSec < durationSec || base.endTimeSec !== undefined ? { endTimeSec: range.endSec } : {}),
+    ...(base.closeLoopToStart ? { closeLoopToStart: true } : {}),
     loopMode,
     autoPlay: base.autoPlay !== false,
     playbackSpeed,
@@ -389,8 +441,18 @@ export function evaluateLayerTrackAtTime(params: {
   timeSec: number;
   defaultPivot?: EntityPivot;
   baseSampleColors?: { strokeColor?: string; fillColor?: string };
+  closeLoopToStart?: boolean;
+  activeEndSec?: number;
 }): EvaluatedLayerPose {
-  const { track, baseOpacity = 1, timeSec, defaultPivot, baseSampleColors } = params;
+  const {
+    track,
+    baseOpacity = 1,
+    timeSec,
+    defaultPivot,
+    baseSampleColors,
+    closeLoopToStart = false,
+    activeEndSec,
+  } = params;
   const fallbackPivot = defaultPivot || { x: 0.5, y: 0.5 };
   const rawKeyframes = track?.keyframes || [];
   if (rawKeyframes.length === 0) {
@@ -435,21 +497,34 @@ export function evaluateLayerTrackAtTime(params: {
     return poseFromKf(kfs[0]);
   }
   const lastKf = kfs[kfs.length - 1];
-  if (timeSec >= lastKf.timeSec) {
-    return poseFromKf(lastKf);
-  }
+  const canCloseLoopSegment =
+    closeLoopToStart &&
+    activeEndSec !== undefined &&
+    activeEndSec - lastKf.timeSec > KEYFRAME_TIME_SNAP_TOLERANCE_SEC;
 
   let kfA = kfs[0];
   let kfB = kfs[kfs.length - 1];
-  for (let i = 0; i < kfs.length - 1; i++) {
-    if (timeSec >= kfs[i].timeSec && timeSec <= kfs[i + 1].timeSec) {
-      kfA = kfs[i];
-      kfB = kfs[i + 1];
-      break;
+  let segEndTime = kfB.timeSec;
+
+  if (timeSec >= lastKf.timeSec) {
+    if (!canCloseLoopSegment) {
+      return poseFromKf(lastKf);
+    }
+    kfA = lastKf;
+    kfB = kfs[0];
+    segEndTime = activeEndSec!;
+  } else {
+    for (let i = 0; i < kfs.length - 1; i++) {
+      if (timeSec >= kfs[i].timeSec && timeSec <= kfs[i + 1].timeSec) {
+        kfA = kfs[i];
+        kfB = kfs[i + 1];
+        segEndTime = kfB.timeSec;
+        break;
+      }
     }
   }
 
-  const span = Math.max(1e-5, kfB.timeSec - kfA.timeSec);
+  const span = Math.max(1e-5, segEndTime - kfA.timeSec);
   const rawT = clampUnit((timeSec - kfA.timeSec) / span);
   const easing = kfA.easing || 'linear';
 
@@ -530,6 +605,9 @@ export function evaluateAdvancedTimelineAtTime(params: {
       ? layers
       : [{ id: 'layer-1', name: 'Calque 1', visible: true, locked: false, opacity: 1 }];
 
+  const range = resolveTimelineActiveRange(timeline);
+  const closeLoopToStart = Boolean(timeline?.closeLoopToStart);
+
   for (const layer of effectiveLayers) {
     const defaultPivot = resolveDefaultLayerPivot(paths, layer.id, effectiveLayers);
     const baseSampleColors = resolveLayerSampleColors(paths, layer.id, effectiveLayers);
@@ -539,6 +617,8 @@ export function evaluateAdvancedTimelineAtTime(params: {
       timeSec,
       defaultPivot,
       baseSampleColors,
+      closeLoopToStart,
+      activeEndSec: range.endSec,
     });
   }
 
@@ -561,6 +641,214 @@ export function buildLayerSvgTransform(
     return `translate(${pose.x}, ${pose.y})`;
   }
   return `translate(${px + pose.x}, ${py + pose.y}) rotate(${pose.rotation}) scale(${pose.scaleX}, ${pose.scaleY}) translate(${-px}, ${-py})`;
+}
+
+export function transformPointByPose(
+  pt: VectorPoint,
+  pose: Pick<EvaluatedLayerPose, 'x' | 'y' | 'rotation' | 'scaleX' | 'scaleY' | 'pivot'>,
+  viewBoxSize = ADVANCED_TIMELINE_VIEWBOX_SIZE
+): VectorPoint {
+  const px = (pose.pivot?.x ?? 0.5) * viewBoxSize;
+  const py = (pose.pivot?.y ?? 0.5) * viewBoxSize;
+  const sx = (pt.x - px) * (pose.scaleX ?? 1);
+  const sy = (pt.y - py) * (pose.scaleY ?? 1);
+  const rad = ((pose.rotation || 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  return {
+    x: Math.round((px + (pose.x || 0) + sx * cos - sy * sin) * 100) / 100,
+    y: Math.round((py + (pose.y || 0) + sx * sin + sy * cos) * 100) / 100,
+  };
+}
+
+export function inverseTransformPointByPose(
+  pt: VectorPoint,
+  pose: Pick<EvaluatedLayerPose, 'x' | 'y' | 'rotation' | 'scaleX' | 'scaleY' | 'pivot'>,
+  viewBoxSize = ADVANCED_TIMELINE_VIEWBOX_SIZE
+): VectorPoint {
+  const px = (pose.pivot?.x ?? 0.5) * viewBoxSize;
+  const py = (pose.pivot?.y ?? 0.5) * viewBoxSize;
+  const dx = pt.x - (px + (pose.x || 0));
+  const dy = pt.y - (py + (pose.y || 0));
+  const rad = (-(pose.rotation || 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const rx = dx * cos - dy * sin;
+  const ry = dx * sin + dy * cos;
+  const rawSx = pose.scaleX ?? 1;
+  const rawSy = pose.scaleY ?? 1;
+  const safeSx = Math.abs(rawSx) < 1e-4 ? (rawSx < 0 ? -1e-4 : 1e-4) : rawSx;
+  const safeSy = Math.abs(rawSy) < 1e-4 ? (rawSy < 0 ? -1e-4 : 1e-4) : rawSy;
+  return {
+    x: Math.round((px + rx / safeSx) * 100) / 100,
+    y: Math.round((py + ry / safeSy) * 100) / 100,
+  };
+}
+
+/**
+ * Recalcule (x, y) lors d'un déplacement du point de pivot d'animation afin que
+ * le calque reste visuellement exactement à la même position/orientation sur le canvas.
+ */
+export function reanchorPoseForLayerPivotChange(
+  pose: Pick<EvaluatedLayerPose, 'x' | 'y' | 'rotation' | 'scaleX' | 'scaleY' | 'pivot'>,
+  nextPivot: EntityPivot,
+  viewBoxSize = ADVANCED_TIMELINE_VIEWBOX_SIZE
+): { pivot: EntityPivot; x: number; y: number } {
+  const dPx = (nextPivot.x - (pose.pivot?.x ?? 0.5)) * viewBoxSize;
+  const dPy = (nextPivot.y - (pose.pivot?.y ?? 0.5)) * viewBoxSize;
+  const rad = ((pose.rotation || 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const scaledDx = dPx * (pose.scaleX ?? 1);
+  const scaledDy = dPy * (pose.scaleY ?? 1);
+  const rotDx = scaledDx * cos - scaledDy * sin;
+  const rotDy = scaledDx * sin + scaledDy * cos;
+  return {
+    pivot: { x: nextPivot.x, y: nextPivot.y },
+    x: Math.round(((pose.x || 0) - dPx + rotDx) * 100) / 100,
+    y: Math.round(((pose.y || 0) - dPy + rotDy) * 100) / 100,
+  };
+}
+
+function mapVectorPathWithPointFn(
+  path: VectorPath,
+  mapPoint: (pt: VectorPoint) => VectorPoint,
+  preserveNativePrimitivesIfAxisAligned?: {
+    hasRotation: boolean;
+    uniformScale: number | null;
+  }
+): VectorPath {
+  const canKeepAxisAligned = Boolean(
+    preserveNativePrimitivesIfAxisAligned &&
+      !preserveNativePrimitivesIfAxisAligned.hasRotation
+  );
+  const uniformScale = preserveNativePrimitivesIfAxisAligned?.uniformScale ?? null;
+
+  if (path.rect) {
+    if (canKeepAxisAligned) {
+      const p1 = mapPoint({ x: path.rect.x, y: path.rect.y });
+      const p2 = mapPoint({
+        x: path.rect.x + path.rect.width,
+        y: path.rect.y + path.rect.height,
+      });
+      const nextRect = {
+        x: Math.min(p1.x, p2.x),
+        y: Math.min(p1.y, p2.y),
+        width: Math.max(1, Math.abs(p2.x - p1.x)),
+        height: Math.max(1, Math.abs(p2.y - p1.y)),
+        cornerRadius: path.rect.cornerRadius,
+      };
+      return {
+        ...path,
+        rect: nextRect,
+        d: generateRoundedRectPath(nextRect),
+      };
+    }
+    const qPath = generateRoundedRectQuadraticPath(path.rect);
+    return {
+      ...path,
+      rect: undefined,
+      d: transformSvgPathD(qPath, mapPoint),
+    };
+  }
+
+  if (path.circle) {
+    if (canKeepAxisAligned && uniformScale !== null) {
+      const nc = mapPoint({ x: path.circle.cx, y: path.circle.cy });
+      const nr = Math.max(1, Math.round(path.circle.r * uniformScale * 100) / 100);
+      return {
+        ...path,
+        circle: { cx: nc.x, cy: nc.y, r: nr },
+        d: generateCirclePath(nc.x, nc.y, nr),
+        points: generateCirclePerimeterPoints(nc.x, nc.y, nr),
+      };
+    }
+    const { cx, cy, r } = path.circle;
+    const cubicD = generateEllipseCubicPath(cx, cy, r, r);
+    return {
+      ...path,
+      type: 'freehand',
+      circle: undefined,
+      points: (path.points && path.points.length > 0
+        ? path.points
+        : generateCirclePerimeterPoints(cx, cy, r)
+      ).map(mapPoint),
+      d: transformSvgPathD(cubicD, mapPoint),
+    };
+  }
+
+  if (path.points && path.points.length > 0 && path.type !== 'fill_bucket') {
+    const nextPoints = path.points.map(mapPoint);
+    const isClosed = path.d.trim().endsWith('Z');
+    const nextD =
+      path.type === 'straight' && nextPoints.length >= 2
+        ? generateLinePath(nextPoints[0], nextPoints[nextPoints.length - 1])
+        : path.type === 'polyline'
+        ? pointsToPolylinePath(nextPoints, isClosed)
+        : pointsToSmoothPath(nextPoints, isClosed);
+    return {
+      ...path,
+      points: nextPoints,
+      d: nextD,
+    };
+  }
+
+  return {
+    ...path,
+    d: transformSvgPathD(path.d, mapPoint),
+    points: path.points ? path.points.map(mapPoint) : path.points,
+  };
+}
+
+/**
+ * Transforme géométriquement un VectorPath selon la pose du calque dans le repère 200x200
+ * sans appliquer de `<g transform="scale(...)">` SVG, ce qui préserve intégralement
+ * l'épaisseur et le rendu isotrope du trait vectoriel.
+ */
+export function transformVectorPathByPose(
+  path: VectorPath,
+  pose: Pick<EvaluatedLayerPose, 'x' | 'y' | 'rotation' | 'scaleX' | 'scaleY' | 'pivot'>,
+  viewBoxSize = ADVANCED_TIMELINE_VIEWBOX_SIZE
+): VectorPath {
+  if (!buildLayerSvgTransform(pose, viewBoxSize)) return path;
+  const hasRotation = Math.abs(pose.rotation || 0) > 1e-3;
+  const sx = Math.abs(pose.scaleX ?? 1);
+  const sy = Math.abs(pose.scaleY ?? 1);
+  const uniformScale = Math.abs(sx - sy) <= 0.01 ? (sx + sy) / 2 : null;
+  return mapVectorPathWithPointFn(
+    path,
+    (pt) => transformPointByPose(pt, pose, viewBoxSize),
+    { hasRotation, uniformScale }
+  );
+}
+
+export function inverseTransformVectorPathByPose(
+  path: VectorPath,
+  pose: Pick<EvaluatedLayerPose, 'x' | 'y' | 'rotation' | 'scaleX' | 'scaleY' | 'pivot'>,
+  viewBoxSize = ADVANCED_TIMELINE_VIEWBOX_SIZE
+): VectorPath {
+  if (!buildLayerSvgTransform(pose, viewBoxSize)) return path;
+  const hasRotation = Math.abs(pose.rotation || 0) > 1e-3;
+  const sx = Math.abs(pose.scaleX ?? 1);
+  const sy = Math.abs(pose.scaleY ?? 1);
+  const invUniform = Math.abs(sx - sy) <= 0.01 && sx > 1e-4 ? 1 / ((sx + sy) / 2) : null;
+  return mapVectorPathWithPointFn(
+    path,
+    (pt) => inverseTransformPointByPose(pt, pose, viewBoxSize),
+    { hasRotation, uniformScale: invUniform }
+  );
+}
+
+export function cloneLayerKeyframeForPaste(
+  source: LayerKeyframe,
+  targetTimeSec: number
+): LayerKeyframe {
+  return createDefaultLayerKeyframe(targetTimeSec, {
+    ...source,
+    id: undefined,
+    timeSec: targetTimeSec,
+    pivot: source.pivot ? { ...source.pivot } : { x: 0.5, y: 0.5 },
+  });
 }
 
 export function upsertLayerKeyframe(params: {
@@ -682,8 +970,9 @@ export function createInitialAdvancedTimelineRuntime(
   stateId: string,
   timeline?: StateAdvancedTimeline | null
 ): AdvancedTimelineRuntimeState {
+  const range = resolveTimelineActiveRange(timeline);
   return {
-    timeSec: 0,
+    timeSec: range.startSec,
     isPlaying: timeline ? timeline.autoPlay !== false : false,
     pingPongDir: 1,
     speedMultiplier: timeline?.playbackSpeed ?? 1,
@@ -701,14 +990,14 @@ export function stepAdvancedTimelinePlayback(params: {
   drivenProgress01?: number | null;
 }): AdvancedTimelineRuntimeState {
   const { timeline, currentStateId, dt, drivenProgress01 } = params;
-  const duration = Math.max(0.1, timeline.durationSec || 2);
+  const { startSec, endSec, span } = resolveTimelineActiveRange(timeline);
   const loopMode: AnimationLoopMode = timeline.loopMode || 'loop';
   const safeDt = Math.max(0, Math.min(dt, 0.1));
 
   const rt: AdvancedTimelineRuntimeState = { ...params.runtime };
   if (rt.lastStateId !== currentStateId) {
     rt.lastStateId = currentStateId;
-    rt.timeSec = 0;
+    rt.timeSec = startSec;
     rt.pingPongDir = 1;
     rt.isPlaying = timeline.autoPlay !== false;
     rt.speedMultiplier = timeline.playbackSpeed ?? 1;
@@ -718,13 +1007,13 @@ export function stepAdvancedTimelinePlayback(params: {
 
   if (drivenProgress01 !== null && drivenProgress01 !== undefined && Number.isFinite(drivenProgress01)) {
     rt.drivenOverrideActive = true;
-    rt.timeSec = clampUnit(drivenProgress01) * duration;
+    rt.timeSec = startSec + clampUnit(drivenProgress01) * span;
     return rt;
   }
 
   rt.drivenOverrideActive = false;
   if (!rt.isPlaying) {
-    rt.timeSec = Math.max(0, Math.min(duration, rt.timeSec));
+    rt.timeSec = Math.max(startSec, Math.min(endSec, rt.timeSec));
     return rt;
   }
 
@@ -733,32 +1022,32 @@ export function stepAdvancedTimelinePlayback(params: {
 
   if (loopMode === 'ping_pong') {
     let next = rt.timeSec + rt.pingPongDir * delta;
-    if (next >= duration) {
-      const overshoot = next - duration;
-      next = Math.max(0, duration - overshoot);
+    if (next >= endSec) {
+      const overshoot = next - endSec;
+      next = Math.max(startSec, endSec - overshoot);
       rt.pingPongDir = -1;
-    } else if (next <= 0) {
-      const undershoot = -next;
-      next = Math.min(duration, undershoot);
+    } else if (next <= startSec) {
+      const undershoot = startSec - next;
+      next = Math.min(endSec, startSec + undershoot);
       rt.pingPongDir = 1;
     }
     rt.timeSec = next;
   } else if (loopMode === 'once') {
     const next = rt.timeSec + delta;
-    if (next >= duration) {
-      rt.timeSec = duration;
+    if (next >= endSec) {
+      rt.timeSec = endSec;
       rt.isPlaying = false;
       rt.completedOnce = true;
-    } else if (next <= 0 && delta < 0) {
-      rt.timeSec = 0;
+    } else if (next <= startSec && delta < 0) {
+      rt.timeSec = startSec;
       rt.isPlaying = false;
     } else {
-      rt.timeSec = Math.max(0, next);
+      rt.timeSec = Math.max(startSec, next);
     }
   } else {
-    let next = (rt.timeSec + delta) % duration;
-    if (next < 0) next += duration;
-    rt.timeSec = next;
+    let rel = (rt.timeSec - startSec + delta) % span;
+    if (rel < 0) rel += span;
+    rt.timeSec = startSec + rel;
   }
 
   return rt;
@@ -785,15 +1074,19 @@ export function applyAdvancedTimelineRuleControl(params: {
     loop = false,
     speedMultiplier = 1,
   } = params;
-  const duration = Math.max(0.1, timeline.durationSec || 2);
+  const { startSec, endSec, span } = resolveTimelineActiveRange(timeline);
   const rt: AdvancedTimelineRuntimeState = {
     ...params.runtime,
     lastStateId: currentStateId,
   };
 
   if (mode === 'play') {
-    if (rt.timeSec >= duration - 1e-3 && timeline.loopMode === 'once') {
-      rt.timeSec = 0;
+    if (
+      (rt.timeSec >= endSec - 1e-3 && timeline.loopMode === 'once') ||
+      rt.timeSec < startSec ||
+      rt.timeSec > endSec
+    ) {
+      rt.timeSec = startSec;
     }
     rt.isPlaying = true;
     rt.completedOnce = false;
@@ -808,14 +1101,14 @@ export function applyAdvancedTimelineRuleControl(params: {
     return rt;
   }
   if (mode === 'reset') {
-    rt.timeSec = 0;
+    rt.timeSec = startSec;
     rt.pingPongDir = 1;
     rt.completedOnce = false;
     rt.isPlaying = timeline.autoPlay !== false;
     return rt;
   }
   if (mode === 'set_progress') {
-    rt.timeSec = clampUnit(progressPercent / 100) * duration;
+    rt.timeSec = startSec + clampUnit(progressPercent / 100) * span;
     rt.isPlaying = false;
     return rt;
   }
@@ -826,13 +1119,13 @@ export function applyAdvancedTimelineRuleControl(params: {
       const idx = Math.max(0, Math.min(distinctTimes.length - 1, Math.round(frameNumber) - 1));
       rt.timeSec = distinctTimes[idx];
     } else {
-      rt.timeSec = 0;
+      rt.timeSec = startSec;
     }
     rt.isPlaying = false;
     return rt;
   }
 
-  // step_frame : naviguer entre les timestamps de keyframes (ou par pas de 10% si aucune keyframe)
+  // step_frame : naviguer entre les timestamps de keyframes (ou par pas de 10% sur la plage active)
   rt.isPlaying = false;
   if (distinctTimes.length > 0) {
     const delta = Math.round(stepDelta);
@@ -846,10 +1139,10 @@ export function applyAdvancedTimelineRuleControl(params: {
     }
     rt.timeSec = distinctTimes[nextIdx];
   } else {
-    const next = rt.timeSec + stepDelta * (duration * 0.1);
+    const relNext = rt.timeSec - startSec + stepDelta * (span * 0.1);
     rt.timeSec = loop
-      ? ((next % duration) + duration) % duration
-      : Math.max(0, Math.min(duration, next));
+      ? startSec + (((relNext % span) + span) % span)
+      : Math.max(startSec, Math.min(endSec, startSec + relNext));
   }
   return rt;
 }

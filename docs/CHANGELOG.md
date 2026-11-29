@@ -1,3 +1,16 @@
+## [Phase 10.49 — Finitions UX & Géométriques Timeline Avancée / Atelier Vectoriel] - 2026-11-29
+### Ajouté & Corrigé (`#1` à `#10`)
+- **Plage active Début/Fin & Boucle fermée (`types/index.ts`, `advancedTimelineSolver.ts`, `AdvancedTimelineDock.tsx`, `FullScreenDrawingModal.tsx`)** :
+  - Ajout de `startTimeSec`, `endTimeSec` (barre visuelle à poignées glissables + champs numériques) et `closeLoopToStart` (retour lissé de la dernière clé vers la 1ère clé à la fin de la plage, compatible boucle/1×/driven_animation).
+- **Undo/Redo Chronologique Unifié (`DrawingCanvas.tsx`, `FullScreenDrawingModal.tsx`)** :
+  - Synchronisation chronologique des piles Canvas et Keyframes pour `Cmd/Ctrl+Z`, `Cmd/Ctrl+Shift+Z`, `Cmd/Ctrl+Y` et les boutons supérieurs `Annuler / Rétablir`.
+- **Menu Clic Droit, Copier/Coller & Courbes d'Easing Inline (`AdvancedTimelineDock.tsx`)** :
+  - Menu contextuel clic droit sur piste et losange (créer, copier, dupliquer, coller, changer l'easing, supprimer), boutons `Copier / Coller` en barre d'outils et connecteurs SVG cliquables entre clés avec sélecteur de courbe.
+- **Échelle 8 Poignées, Zéro Déformation d'Épaisseur & Zéro Saut (`vectorDrawing.ts`, `advancedTimelineSolver.ts`, `LayeredSvgPaths.tsx`, `DrawingCanvasLayerAnimGizmo.tsx`, `DrawingCanvas.tsx`)** :
+  - 8 poignées (4 coins + 4 bords) avec ancre opposée, `Shift` proportionnel et `Alt` centré/pivot sur le gizmo et la sélection vectorielle ; transformation géométrique préservant strictement `strokeWidth` et taille constante des ancres ; réancrage anti-saut du pivot d'animation et projection inverse à la création de tracés sur un calque déjà posé.
+- **Ergonomie Atelier & Édition du Calque de Base (`DrawingCanvas.tsx`, `DrawingLayerPoseInspector.tsx`, `DrawingCanvasLayerAnimGizmo.tsx`)** :
+  - Collider masqué en mode Timeline Avancée, pivot d'animation ambre masqué par défaut avec bouton dédié, outil `Sélection` activé par défaut (et ancres masquées avec les outils de dessin), bascule `Animer le calque (Clés)` vs `Éditer les tracés`, sélection `Tout le calque` et action **Appliquer au dessin du calque**.
+
 ## [Phase 10.48 — Timeline Avancée Intra-État par Calques] - 2026-11-28
 ### Ajouté & Amélioré (Coexistence Easy/Avancée, Gizmo Direct, Auto-Key, Couleur/Trait & Pilotage Play/RuleBook)
 - **Coexistence par État (`types/index.ts`, `FlipbookTimelineDock.tsx`, `AdvancedTimelineDock.tsx`, `FullScreenDrawingModal.tsx`, `useSceneStore.ts`)** :

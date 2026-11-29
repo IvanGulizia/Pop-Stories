@@ -8,6 +8,7 @@ import {
 import {
   applyAdvancedTimelineRuleControl,
   buildLayerSvgTransform,
+  cloneLayerKeyframeForPaste,
   collectDistinctKeyframeTimes,
   createDefaultAdvancedTimeline,
   createDefaultLayerKeyframe,
@@ -16,11 +17,21 @@ import {
   evaluateAdvancedTimelineAtTime,
   evaluateLayerTrackAtTime,
   interpolateCssColor,
+  inverseTransformPointByPose,
+  inverseTransformVectorPathByPose,
   moveLayerKeyframe,
+  reanchorPoseForLayerPivotChange,
   resolveDefaultLayerPivot,
+  resolveTimelineActiveRange,
   stepAdvancedTimelinePlayback,
+  transformPointByPose,
+  transformVectorPathByPose,
   upsertLayerKeyframe,
 } from '../utils/physics/advancedTimelineSolver';
+import {
+  computeResizedBoundsFromHandle,
+  scalePathInBounds,
+} from '../utils/vectorDrawing';
 import {
   controlEntityAnimationRuntime,
   resetMatterPhysicsRuntime,
@@ -392,6 +403,192 @@ describe('Timeline Avancée (Animation Intra-État par Calques)', () => {
       });
       expect(played.isPlaying).toBe(true);
       expect(played.speedMultiplier).toBe(2);
+    });
+
+    it('respecte la plage active Début/Fin et le retour doux Boucle fermée vers la 1ère clé', () => {
+      const rangeTl: StateAdvancedTimeline = {
+        durationSec: 4,
+        startTimeSec: 1,
+        endTimeSec: 3,
+        closeLoopToStart: true,
+        loopMode: 'loop',
+        autoPlay: true,
+        playbackSpeed: 1,
+        tracks: [
+          {
+            layerId: 'layer-head',
+            keyframes: [
+              createDefaultLayerKeyframe(1, { x: 0, easing: 'linear' }),
+              createDefaultLayerKeyframe(2, { x: 100, easing: 'linear' }),
+            ],
+          },
+        ],
+      };
+
+      const range = resolveTimelineActiveRange(rangeTl);
+      expect(range).toEqual({ duration: 4, startSec: 1, endSec: 3, span: 2 });
+
+      // Boucle fermée : de t=2s (x=100) vers t=3s=activeEndSec (x=0), donc à t=2.5s => x=50
+      const posesHalfReturn = evaluateAdvancedTimelineAtTime({
+        timeline: rangeTl,
+        layers: makeLayers(),
+        paths: makePaths(),
+        timeSec: 2.5,
+      });
+      expect(posesHalfReturn['layer-head'].x).toBeCloseTo(50);
+
+      // Lecture loop wrappe strictement entre [1s .. 3s]
+      let rt = createInitialAdvancedTimelineRuntime('s1', rangeTl);
+      expect(rt.timeSec).toBe(1);
+      rt.timeSec = 2.95;
+      rt = stepAdvancedTimelinePlayback({
+        runtime: rt,
+        timeline: rangeTl,
+        currentStateId: 's1',
+        dt: 0.1,
+      });
+      expect(rt.timeSec).toBeCloseTo(1.05);
+
+      // Scrubbing piloté 0..1 mappe sur [1s .. 3s] => 0.5 -> 2.0s
+      const scrubbed = stepAdvancedTimelinePlayback({
+        runtime: rt,
+        timeline: rangeTl,
+        currentStateId: 's1',
+        dt: 0.016,
+        drivenProgress01: 0.5,
+      });
+      expect(scrubbed.timeSec).toBeCloseTo(2);
+
+      // cloneLayerKeyframeForPaste crée une nouvelle clé autonome à l'instant cible
+      const cloned = cloneLayerKeyframeForPaste(rangeTl.tracks[0].keyframes[1], 2.75);
+      expect(cloned.id).not.toBe(rangeTl.tracks[0].keyframes[1].id);
+      expect(cloned.timeSec).toBe(2.75);
+      expect(cloned.x).toBe(100);
+    });
+
+    it('réancre (x, y) lors du déplacement du pivot pour zéro saut visuel même avec rotation et échelle', () => {
+      const initialPose = {
+        x: 15,
+        y: -8,
+        rotation: 37,
+        scaleX: 1.6,
+        scaleY: 0.75,
+        pivot: { x: 0.5, y: 0.5 },
+      };
+      const testLocalPt = { x: 123, y: 67 };
+      const worldBefore = transformPointByPose(testLocalPt, initialPose);
+
+      const newPivot = { x: 0.2, y: 0.85 };
+      const reanchored = reanchorPoseForLayerPivotChange(initialPose, newPivot);
+      const nextPose = {
+        ...initialPose,
+        ...reanchored,
+      };
+      const worldAfter = transformPointByPose(testLocalPt, nextPose);
+
+      expect(worldAfter.x).toBeCloseTo(worldBefore.x, 1);
+      expect(worldAfter.y).toBeCloseTo(worldBefore.y, 1);
+
+      const roundTrip = inverseTransformPointByPose(worldAfter, nextPose);
+      expect(roundTrip.x).toBeCloseTo(testLocalPt.x, 1);
+      expect(roundTrip.y).toBeCloseTo(testLocalPt.y, 1);
+    });
+
+    it('transforme les tracés vectoriels sans déformer strokeWidth et permet un aller-retour fidèle', () => {
+      const pose = {
+        x: 12,
+        y: -6,
+        rotation: 25,
+        scaleX: 2.2,
+        scaleY: 0.6,
+        pivot: { x: 0.4, y: 0.6 },
+      };
+      const paths = makePaths();
+      const polyline: VectorPath = {
+        id: 'p-poly',
+        type: 'polyline',
+        d: 'M 40 40 L 90 120',
+        points: [
+          { x: 40, y: 40 },
+          { x: 90, y: 120 },
+        ],
+        stroke: '#000000',
+        strokeWidth: 4,
+        fill: 'none',
+        layerId: 'layer-body',
+      };
+      const all = [...paths, polyline];
+      const transformed = all.map((p) => transformVectorPathByPose(p, pose));
+
+      // L'épaisseur brute du trait reste strictement inchangée (zéro écrasement anisotrope)
+      expect(transformed[0].strokeWidth).toBe(4);
+      expect(transformed[1].strokeWidth).toBe(4);
+      expect(transformed[2].strokeWidth).toBe(4);
+
+      // Aller-retour inverse sur d (rect) et points (circle / polyline)
+      const restoredRect = inverseTransformVectorPathByPose(transformed[0], pose);
+      const rectNums = restoredRect.d.match(/-?\d*\.?\d+/g)?.map(Number) || [];
+      expect(rectNums[0]).toBeCloseTo(60, 0);
+      expect(rectNums[1]).toBeCloseTo(80, 0);
+
+      const restoredPoly = inverseTransformVectorPathByPose(transformed[2], pose);
+      expect(restoredPoly.points?.[0].x).toBeCloseTo(40, 0);
+      expect(restoredPoly.points?.[0].y).toBeCloseTo(40, 0);
+      expect(restoredPoly.points?.[1].x).toBeCloseTo(90, 0);
+      expect(restoredPoly.points?.[1].y).toBeCloseTo(120, 0);
+    });
+
+    it('redimensionne sur 8 poignées avec ancre opposée, Shift proportionnel et Alt centré sans modifier strokeWidth', () => {
+      const initialBounds = {
+        x: 50,
+        y: 60,
+        width: 80,
+        height: 40,
+      };
+
+      // Bord droit 'e' : bord gauche (x=50) ancré, point tiré à x=150 (+20px)
+      const east = computeResizedBoundsFromHandle({
+        handle: 'e',
+        initialBounds,
+        point: { x: 150, y: 90 },
+        shiftKey: false,
+        altKey: false,
+      });
+      expect(east).toEqual({ x: 50, y: 60, width: 100, height: 40 });
+
+      // Corner 'se' + Shift proportionnel (ratio 2:1)
+      const seProp = computeResizedBoundsFromHandle({
+        handle: 'se',
+        initialBounds,
+        point: { x: 170, y: 105 },
+        shiftKey: true,
+        altKey: false,
+      });
+      expect(seProp.x).toBe(50);
+      expect(seProp.y).toBe(60);
+      expect(seProp.width / seProp.height).toBeCloseTo(2, 2);
+
+      // Bord 'n' + Alt centré (centre initial y = 80 conservé, bord haut tiré à y=50 => demi-hauteur=30 => H=60)
+      const northCenter = computeResizedBoundsFromHandle({
+        handle: 'n',
+        initialBounds,
+        point: { x: 90, y: 50 },
+        shiftKey: false,
+        altKey: true,
+      });
+      expect(northCenter.y + northCenter.height / 2).toBeCloseTo(80, 2);
+      expect(northCenter.height).toBe(60);
+
+      // Mise à l'échelle d'un tracé préserve strokeWidth
+      const rectPath = makePaths()[0];
+      const scaled = scalePathInBounds(rectPath, { x: 60, y: 80, width: 80, height: 80 }, {
+        x: 60,
+        y: 80,
+        width: 160,
+        height: 40,
+      });
+      expect(scaled.strokeWidth).toBe(4);
+      expect(scaled.rect).toEqual({ x: 60, y: 80, width: 160, height: 40 });
     });
   });
 
