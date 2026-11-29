@@ -943,7 +943,7 @@ export function ParticleEditorModal({
   return createPortal(
     <div
       data-modal-open="true"
-      className="fixed inset-x-0 top-16 bottom-0 z-[10000] bg-slate-900/65 backdrop-blur-xs flex items-center justify-center px-3 sm:px-6 pb-4 select-none"
+      className="fixed inset-0 z-[10000] bg-slate-900/65 backdrop-blur-xs flex items-center justify-center px-3 sm:px-6 pt-[76px] pb-4 select-none"
       style={{ isolation: 'isolate' }}
       onPointerDown={(e) => {
         backdropPointerDownRef.current = e.target === e.currentTarget;

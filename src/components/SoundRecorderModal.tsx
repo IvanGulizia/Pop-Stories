@@ -548,7 +548,7 @@ export function SoundRecorderModal({ isOpen, onClose, onSelectSound }: SoundReco
   return createPortal(
     <div
       data-modal-open="true"
-      className="fixed inset-x-0 top-16 bottom-0 z-[10000] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center px-3 sm:px-6 pb-4 animate-in fade-in duration-200 select-none"
+      className="fixed inset-0 z-[10000] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center px-3 sm:px-6 pt-[76px] pb-4 animate-in fade-in duration-200 select-none"
       style={{ isolation: 'isolate' }}
       onClick={onClose}
     >

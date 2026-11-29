@@ -34,6 +34,7 @@ import { getBehaviorTitle } from './behaviors/behaviorMetadata';
 import { ParticleCanvasOverlay } from './ParticleCanvasOverlay';
 import { SceneGizmoOverlay } from './SceneGizmoOverlay';
 import { setLatestMouseWorldPos } from '../utils/particleSystem';
+import { resolveShowCanvasContextActionButton } from '../utils/deviceDetection';
 import {
   clampCameraZoom,
   computeEditPlayCameraPreviewSize,
@@ -2622,6 +2623,7 @@ export function Scene({ onOpenCreateModal }: SceneProps) {
           !selectedLayerId &&
           !pendingCatalogSpawnType &&
           selectedEntityIds.length > 0 &&
+          resolveShowCanvasContextActionButton(settings.showCanvasContextActionButton) &&
           (() => {
             const primary =
               (selectedEntityId && entities[selectedEntityId]) ||

@@ -86,7 +86,7 @@ export function RuleCreationWizardModal({
   return (
     <div
       data-modal-open={isPickingSpawnOnCanvas ? undefined : 'true'}
-      className={`fixed inset-x-0 top-16 bottom-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center px-3 sm:px-6 pb-4 ${
+      className={`fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center px-3 sm:px-6 pt-[76px] pb-4 ${
         isPickingSpawnOnCanvas ? 'hidden' : ''
       }`}
     >

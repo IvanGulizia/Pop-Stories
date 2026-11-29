@@ -1103,7 +1103,7 @@ export default function App() {
       {isClearModalOpen && (
         <div
           data-modal-open="true"
-          className="fixed inset-x-0 top-16 bottom-0 bg-slate-900/40 backdrop-blur-xs z-50 flex items-center justify-center px-3 sm:px-6 pb-4"
+          className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center px-3 sm:px-6 pt-[76px] pb-4"
         >
           <div className="bg-white rounded-3xl border border-slate-200 p-6 max-w-md w-full max-h-full overflow-y-auto shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">

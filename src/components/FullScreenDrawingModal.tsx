@@ -383,10 +383,10 @@ export function FullScreenDrawingModal({
   return createPortal(
     <div
       data-modal-open="true"
-      className="fixed inset-x-0 top-16 bottom-0 z-[10050] bg-[#f8fafc] flex flex-col overflow-hidden select-none"
+      className="fixed inset-0 z-[10050] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center px-3 sm:px-6 pt-[76px] pb-4 overflow-hidden select-none"
       style={{ isolation: 'isolate' }}
     >
-      <div className="bg-[#f8fafc] w-full h-full flex flex-col overflow-hidden">
+      <div className="bg-[#f8fafc] w-full h-full rounded-3xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden">
         {/* Top Studio Bar Unifiée */}
         <div className="flex items-center justify-between px-4 sm:px-6 py-2.5 border-b border-slate-200 bg-white shrink-0 gap-3 flex-wrap">
           {/* Gauche : Titre / Nom Entité ou État */}

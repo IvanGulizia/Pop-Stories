@@ -33,7 +33,7 @@ export function AddBehaviorModal({ isOpen, onClose, onAddBehavior }: AddBehavior
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-x-0 top-16 bottom-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center px-3 sm:px-6 pb-4">
+    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center px-3 sm:px-6 pt-[76px] pb-4">
       <div className="bg-white rounded-3xl max-w-2xl w-full max-h-full flex flex-col shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150">
         <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50 shrink-0">
           <div className="flex items-center gap-2">

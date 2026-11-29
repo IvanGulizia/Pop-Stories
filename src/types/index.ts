@@ -1505,6 +1505,7 @@ export interface AppSettings {
   autoSaveEnabled?: boolean;
   stylusOnlyDrawing?: boolean;
   coloredOnionSkin?: boolean;
+  showCanvasContextActionButton?: boolean;
 }
 
 export interface CursorPackExportData {

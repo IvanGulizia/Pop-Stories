@@ -1,4 +1,4 @@
-import { Sliders, Eye, Grid, Tag, Trash2, RotateCcw, Volume2, Download, Upload, Filter, MousePointer2, Paintbrush, Undo2, Scan, Sparkles, Moon, ChevronDown, ChevronRight, FolderArchive, Tv, Layers, Zap, X, Crosshair } from 'lucide-react';
+import { Sliders, Eye, Grid, Tag, Trash2, RotateCcw, Volume2, Download, Upload, Filter, MousePointer2, MousePointerClick, Paintbrush, Undo2, Scan, Sparkles, Moon, ChevronDown, ChevronRight, FolderArchive, Tv, Layers, Zap, X, Crosshair } from 'lucide-react';
 import { soundSynth } from '../utils/sound';
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -9,6 +9,7 @@ import { useSceneStore } from '../store/useSceneStore';
 import { PHYSICS_TEST_SCENE_DESCRIPTORS, PhysicsTestSceneId } from '../store/physicsTestScenes';
 import { GizmoCategoryId, GizmoVisibilityMode, SceneAspectRatio } from '../types';
 import { GIZMO_CATEGORY_LIST, resolveGizmoSettings } from '../utils/gizmoHelpers';
+import { isTabletOrTouchDevice, resolveShowCanvasContextActionButton } from '../utils/deviceDetection';
 
 interface SettingsPanelProps {
   onOpenClearModal?: () => void;
@@ -689,6 +690,38 @@ export function SettingsPanel({ onOpenClearModal, onOpenSlotsModal }: SettingsPa
                 </div>
               );
             })()}
+
+            {/* Mini bouton Actions (clic droit) en haut à droite du canvas */}
+            {(() => {
+              const isTablet = isTabletOrTouchDevice();
+              const isContextBtnShown = resolveShowCanvasContextActionButton(
+                settings.showCanvasContextActionButton,
+                isTablet
+              );
+              return (
+                <div className="flex items-center justify-between gap-2 p-2.5 bg-white rounded-xl border border-slate-200">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <MousePointerClick className="w-4 h-4 text-indigo-600 shrink-0" />
+                    <div className="flex flex-col min-w-0">
+                      <span className="text-xs font-bold text-slate-800">Bouton Actions (clic droit)</span>
+                      <span className="text-[10px] text-slate-500 leading-tight">
+                        Raccourci en haut à droite du canvas (par défaut : {isTablet ? 'affiché sur tablette' : 'masqué sur desktop'})
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => updateSettings({ showCanvasContextActionButton: !isContextBtnShown })}
+                    className={`w-8 h-4.5 rounded-full transition-colors p-0.5 cursor-pointer flex items-center shrink-0 ${
+                      isContextBtnShown ? 'bg-indigo-600 justify-end' : 'bg-slate-300 justify-start'
+                    }`}
+                    aria-label="Afficher ou masquer le bouton Actions sur le canvas"
+                  >
+                    <div className="w-3.5 h-3.5 bg-white rounded-full shadow-xs" />
+                  </button>
+                </div>
+              );
+            })()}
           </div>
         )}
       </div>
@@ -1150,7 +1183,7 @@ export function SettingsPanel({ onOpenClearModal, onOpenSlotsModal }: SettingsPa
       {exportModal &&
         createPortal(
           <div
-            className="fixed inset-x-0 top-16 bottom-0 z-[10000] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center px-3 sm:px-6 pb-4"
+            className="fixed inset-0 z-[10000] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center px-3 sm:px-6 pt-[76px] pb-4"
             onClick={() => setExportModal(null)}
           >
             <div

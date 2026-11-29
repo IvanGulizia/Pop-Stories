@@ -20,6 +20,7 @@ import {
   resolveWizardSubjectHint,
   resolveWizardTargetHint,
 } from '../components/rulebook/ruleBookTypes';
+import { resolveShowCanvasContextActionButton } from '../utils/deviceDetection';
 
 function makeEntity(overrides: Partial<Entity> & { id: string }): Entity {
   const { id, ...rest } = overrides;
@@ -448,5 +449,12 @@ describe('workflowUxFeatures — clipboard, rule links, multi-selection & z-orde
         ctx
       )
     ).toBe('Corps');
+  });
+
+  it('resolveShowCanvasContextActionButton masque par défaut sur desktop, affiche sur tablette et respecte le réglage utilisateur', () => {
+    expect(resolveShowCanvasContextActionButton(undefined, false)).toBe(false);
+    expect(resolveShowCanvasContextActionButton(undefined, true)).toBe(true);
+    expect(resolveShowCanvasContextActionButton(true, false)).toBe(true);
+    expect(resolveShowCanvasContextActionButton(false, true)).toBe(false);
   });
 });

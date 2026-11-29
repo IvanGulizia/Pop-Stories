@@ -1,5 +1,6 @@
 import { useSceneStore } from '../store/useSceneStore';
-import { X, Sliders, Eye, Grid, Tag, Filter } from 'lucide-react';
+import { X, Sliders, Eye, Grid, Tag, Filter, MousePointerClick } from 'lucide-react';
+import { isTabletOrTouchDevice, resolveShowCanvasContextActionButton } from '../utils/deviceDetection';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -12,8 +13,14 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
 
   if (!isOpen) return null;
 
+  const isTablet = isTabletOrTouchDevice();
+  const isContextBtnShown = resolveShowCanvasContextActionButton(
+    settings.showCanvasContextActionButton,
+    isTablet
+  );
+
   return (
-    <div className="fixed inset-x-0 top-16 bottom-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center px-3 sm:px-6 pb-4">
+    <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center px-3 sm:px-6 pt-[76px] pb-4">
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md max-h-full overflow-y-auto text-slate-800 animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
@@ -122,6 +129,29 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               onClick={() => updateSettings({ showRuleFilters: !settings.showRuleFilters })}
               className={`w-11 h-6 rounded-full transition-colors p-1 cursor-pointer flex items-center ${
                 settings.showRuleFilters ? 'bg-indigo-600 justify-end' : 'bg-slate-300 justify-start'
+              }`}
+            >
+              <div className="w-4 h-4 bg-white rounded-full shadow-xs" />
+            </button>
+          </div>
+
+          {/* Toggle Bouton Actions (clic droit) sur le canvas */}
+          <div className="flex items-center justify-between p-3.5 bg-slate-50 rounded-xl border border-slate-200/80">
+            <div className="flex items-center gap-3">
+              <MousePointerClick className="w-4 h-4 text-indigo-600" />
+              <div>
+                <label className="text-xs font-bold text-slate-800 block">
+                  Bouton Actions (clic droit)
+                </label>
+                <span className="text-[11px] text-slate-500">
+                  Raccourci en haut à droite du canvas (par défaut : {isTablet ? 'affiché sur tablette' : 'masqué sur desktop'})
+                </span>
+              </div>
+            </div>
+            <button
+              onClick={() => updateSettings({ showCanvasContextActionButton: !isContextBtnShown })}
+              className={`w-11 h-6 rounded-full transition-colors p-1 cursor-pointer flex items-center shrink-0 ${
+                isContextBtnShown ? 'bg-indigo-600 justify-end' : 'bg-slate-300 justify-start'
               }`}
             >
               <div className="w-4 h-4 bg-white rounded-full shadow-xs" />
