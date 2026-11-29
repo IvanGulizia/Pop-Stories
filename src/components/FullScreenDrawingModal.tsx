@@ -37,6 +37,7 @@ import {
 } from '../types';
 import {
   KEYFRAME_TIME_SNAP_TOLERANCE_SEC,
+  clearLayerKeyframeMorphPaths,
   cloneLayerKeyframeForPaste,
   createDefaultAdvancedTimeline,
   createInitialAdvancedTimelineRuntime,
@@ -44,6 +45,8 @@ import {
   evaluateAdvancedTimelineAtTime,
   moveLayerKeyframe,
   normalizeAdvancedTimeline,
+  resolveLayerPaths,
+  resolveMorphReferencePaths,
   resolveTimelineActiveRange,
   stepAdvancedTimelinePlayback,
   upsertLayerKeyframe,
@@ -195,6 +198,8 @@ export function FullScreenDrawingModal({
   } | null>(null);
 
   const [showAnimPivot, setShowAnimPivot] = useState<boolean>(false);
+  const [isMorphRedrawMode, setIsMorphRedrawMode] = useState<boolean>(false);
+  const [morphReplaceOnStroke, setMorphReplaceOnStroke] = useState<boolean>(true);
 
   // Historique Undo / Redo chronologique unifié (Canvas + Keyframes Timeline Avancée)
   const [advUndoStack, setAdvUndoStack] = useState<StateAdvancedTimeline[]>([]);
@@ -353,6 +358,26 @@ export function FullScreenDrawingModal({
     return prev?.easing;
   }, [advancedTimeline.tracks, activeLayerId, playheadTimeSec]);
 
+  const activeMorphReferencePaths = useMemo(() => {
+    if (!enableFlipbook || animationMode !== 'advanced' || !isMorphRedrawMode) return undefined;
+    return resolveMorphReferencePaths({
+      timeline: advancedTimeline,
+      layerId: activeLayerId,
+      basePaths: activeFrame?.vectorPaths,
+      layers: activeLayersList,
+      timeSec: playheadTimeSec,
+    });
+  }, [
+    enableFlipbook,
+    animationMode,
+    isMorphRedrawMode,
+    advancedTimeline,
+    activeLayerId,
+    activeFrame?.vectorPaths,
+    activeLayersList,
+    playheadTimeSec,
+  ]);
+
   // Auto-scroll la carte active dans la timeline Easy
   useEffect(() => {
     if (!enableFlipbook || animationMode !== 'easy') return;
@@ -481,6 +506,7 @@ export function FullScreenDrawingModal({
     if (nextMode === animationMode) return;
     setIsPlayingPreview(false);
     setDraftPoseOverride(null);
+    setIsMorphRedrawMode(false);
     if (nextMode === 'advanced') {
       setActiveFrameIndex(0);
       setPlayheadTimeSec(0);
@@ -667,6 +693,62 @@ export function FullScreenDrawingModal({
       true
     );
   };
+
+  const handleCommitLayerMorphPaths = useCallback(
+    (layerId: string, timeSec: number, nextMorphPaths: VectorPath[] | undefined) => {
+      setIsPlayingPreview(false);
+      setDraftPoseOverride(null);
+      if (nextMorphPaths && nextMorphPaths.length > 0) {
+        const currentFrame = framesRef.current[0] || activeFrame;
+        const baseLayers = currentFrame?.drawingLayers || activeLayersList;
+        const baseLayerPaths = resolveLayerPaths(
+          currentFrame?.vectorPaths,
+          layerId,
+          baseLayers
+        );
+        const currentPose = evaluatedAdvancedPoses?.[layerId];
+        const { nextTimeline } = upsertLayerKeyframe({
+          timeline: advTimelineRef.current,
+          layerId,
+          timeSec,
+          patch: { morphPaths: nextMorphPaths },
+          basePose: currentPose,
+          baseLayerPaths,
+        });
+        commitAdvancedTimeline(nextTimeline, true);
+      } else {
+        const nextTimeline = clearLayerKeyframeMorphPaths({
+          timeline: advTimelineRef.current,
+          layerId,
+          timeSec,
+        });
+        commitAdvancedTimeline(nextTimeline, true);
+      }
+    },
+    [activeFrame, activeLayersList, evaluatedAdvancedPoses, commitAdvancedTimeline]
+  );
+
+  const handleStartMorphRedrawFromTimeline = useCallback((layerId: string, timeSec: number) => {
+    setIsPlayingPreview(false);
+    setDraftPoseOverride(null);
+    setActiveLayerId(layerId);
+    setPlayheadTimeSec(timeSec);
+    setIsMorphRedrawMode(true);
+  }, []);
+
+  const handleClearMorphKeyframeById = useCallback(
+    (layerId: string, keyframeId: string) => {
+      setIsPlayingPreview(false);
+      setDraftPoseOverride(null);
+      const nextTimeline = clearLayerKeyframeMorphPaths({
+        timeline: advTimelineRef.current,
+        layerId,
+        keyframeId,
+      });
+      commitAdvancedTimeline(nextTimeline, true);
+    },
+    [commitAdvancedTimeline]
+  );
 
   const handleToggleLayerVisibilityFromTimeline = (layerId: string) => {
     const baseFrame = framesRef.current[0];
@@ -1120,6 +1202,12 @@ export function FullScreenDrawingModal({
             onUpsertLayerKeyframe={(lid) => handleUpsertKeyframe(lid)}
             onDeleteActiveLayerKeyframe={handleDeleteActiveLayerKeyframe}
             onResetLayerPose={handleResetLayerPose}
+            isMorphRedrawMode={isMorphRedrawMode}
+            morphReplaceOnStroke={morphReplaceOnStroke}
+            morphReferencePaths={activeMorphReferencePaths}
+            onToggleMorphRedrawMode={setIsMorphRedrawMode}
+            onToggleMorphReplaceOnStroke={setMorphReplaceOnStroke}
+            onCommitLayerMorphPaths={handleCommitLayerMorphPaths}
           />
 
           {/* Aperçu Animé Live du Flipbook en mode Easy */}
@@ -1183,6 +1271,7 @@ export function FullScreenDrawingModal({
             }}
             onTogglePlayPreview={() => {
               setDraftPoseOverride(null);
+              setIsMorphRedrawMode(false);
               setIsPlayingPreview((p) => !p);
             }}
             onToggleAutoKey={() => setAutoKeyEnabled((v) => !v)}
@@ -1202,6 +1291,8 @@ export function FullScreenDrawingModal({
                 setPlayheadTimeSec(nextRange.endSec);
               }
             }}
+            onStartMorphRedraw={handleStartMorphRedrawFromTimeline}
+            onClearMorphKeyframe={handleClearMorphKeyframeById}
           />
         )}
       </div>

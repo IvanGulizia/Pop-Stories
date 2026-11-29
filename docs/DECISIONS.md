@@ -134,3 +134,11 @@
   - **Inverse exact à la saisie (`inverseTransformVectorPathByPose`) & Réancrage de pivot (`reanchorPoseForLayerPivotChange`)** : Tout nouveau tracé, gomme ou déplacement effectué dans l'atelier sur un calque posé est projeté dans le repère local du calque afin d'apparaître exactement sous le stylet/pointeur sans saut au relâchement ; déplacer le pivot d'animation recalcule `(x, y)` pour maintenir les tracés immobiles à l'écran.
   - **Historique chronologique unifié (`undoSources` / `redoSources`)** : Synchroniser `DrawingCanvas` et `FullScreenDrawingModal` sur une pile de provenance chronologique (`'canvas' | 'timeline'`) afin que `Annuler / Rétablir` et `Cmd/Ctrl+Z` restent fidèles à l'ordre réel des actions.
 
+## ADR-019 : Morphing Vectoriel de Traits sur Timeline Avancée (`strokeMorphSolver.ts` + `LayerKeyframe.morphPaths`)
+- **Date :** 2026-11-29
+- **Contexte :** Étendre l'animation par calques avec une interpolation géométrique entre formes redessinées inspirée de *Prosopopus*, tout en gardant un workflow fluide (« 1 trait = 1 calque » ou multi-traits) et sans perturber la géométrie du dessin de base ni les performances 60 FPS en Play.
+- **Décisions :**
+  - **Solveur pur & Cache `WeakMap` (`strokeMorphSolver.ts`)** : Normalisation en sommets denses (`flattenVectorPathPoints`), rééchantillonnage curviligne uniforme (`resamplePointsByArcLength`), alignement anti-torsion (`alignTargetPointsForMorph`) et appariement ID/centroïde mémorisés dans un cache `WeakMap<(pathsA, pathsB)>` afin que l'évaluation par frame en Play reste à coût minimal.
+  - **Surcharge optionnelle par keyframe (`LayerKeyframe.morphPaths`) composée avec la pose affine** : Stocker la géométrie redessinée directement dans la keyframe du calque en repère local afin que le morphing de forme et les transformations de calque (`x, y, rotation, scale, pivot`) se combinent sans conflit ni écrasement du dessin de base, avec ancrage automatique à `t = 0` si l'utilisateur commence à redessiner à `t > 0`.
+  - **Workflow dual « Remplacer au tracé » / « Ajouter des traits » + Repère fantôme (`DrawingCanvas.tsx`)** : Privilégier par défaut le remplacement en 1 coup de crayon pour les calques à trait unique tout en permettant l'ajout multi-traits, la gomme et le pot de peinture isolés sur la clé active grâce au repère fantôme de référence (`resolveMorphReferencePaths`).
+

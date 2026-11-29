@@ -1,3 +1,11 @@
+## [Phase 10.50 — Morphing Vectoriel de Traits sur Timeline Avancée (façon Prosopopus)] - 2026-11-29
+### Ajouté
+- **Moteur d'interpolation vectorielle (`strokeMorphSolver.ts`, `types/index.ts`, `advancedTimelineSolver.ts`, `LayeredSvgPaths.tsx`)** :
+  - Ajout de `LayerKeyframe.morphPaths?: VectorPath[]` pour redessiner la forme d'un calque sur n'importe quelle keyframe de Timeline Avancée et l'interpoler en douceur (géométrie, couleurs trait/remplissage et épaisseur), en composition directe avec les transformations du calque (`x`, `y`, `rotation`, `scale`, `pivot`).
+  - Rééchantillonnage curviligne uniforme (48 points), alignement anti-torsion sur formes ouvertes/fermées, appariement ID/centroïde multi-traits avec fondu des traits orphelins, cache `WeakMap` 60 FPS et ancrage automatique d'une clé à `t = 0` lors d'un premier redessin à `t > 0`.
+- **Atelier Redessiner & Timeline (`DrawingLayerPoseInspector.tsx`, `DrawingCanvas.tsx`, `AdvancedTimelineDock.tsx`, `FullScreenDrawingModal.tsx`)** :
+  - Bouton **Redessiner cette clé** dans l'inspecteur de pose et actions dédiées au clic droit sur la timeline (`Redessiner la forme ici`, `Retirer la forme (garder pose)`), repère fantôme de la pose de référence (`resolveMorphReferencePaths`), bascule **Remplacer au tracé** / **Ajouter des traits**, losanges cyan distinctifs et suite Vitest (`src/__tests__/strokeMorphing.test.ts`).
+
 ## [Phase 10.49 — Finitions UX & Géométriques Timeline Avancée / Atelier Vectoriel] - 2026-11-29
 ### Ajouté & Corrigé (`#1` à `#10`)
 - **Plage active Début/Fin & Boucle fermée (`types/index.ts`, `advancedTimelineSolver.ts`, `AdvancedTimelineDock.tsx`, `FullScreenDrawingModal.tsx`)** :

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Diamond, RotateCcw, Trash2, Crosshair, Palette, Eye, EyeOff, Check } from 'lucide-react';
+import { Diamond, RotateCcw, Trash2, Crosshair, Palette, Eye, EyeOff, Check, PenTool } from 'lucide-react';
 import {
   DrawingLayer,
   LayerKeyframe,
@@ -30,6 +30,9 @@ interface DrawingLayerPoseInspectorProps {
   onDeleteActiveKeyframe: () => void;
   onResetPose: () => void;
   onBakePoseToPaths?: () => void;
+  isMorphRedrawMode?: boolean;
+  onToggleMorphRedrawMode?: () => void;
+  onClearMorphKeyframe?: () => void;
 }
 
 const EASING_OPTIONS: { id: LayerKeyframeEasing; label: string }[] = [
@@ -56,8 +59,12 @@ export const DrawingLayerPoseInspector: React.FC<DrawingLayerPoseInspectorProps>
   onDeleteActiveKeyframe,
   onResetPose,
   onBakePoseToPaths,
+  isMorphRedrawMode = false,
+  onToggleMorphRedrawMode,
+  onClearMorphKeyframe,
 }) => {
   const sampleColors = resolveLayerSampleColors(paths, activeLayer.id, layers);
+  const morphStrokeCount = pose.morphedPaths?.length ?? 0;
   const strokeHex = pose.strokeColor || sampleColors.strokeColor || '#0f172a';
   const fillHex = pose.fillColor || sampleColors.fillColor || '#6366f1';
   const hasActiveKey = Boolean(pose.activeKeyframeId);
@@ -187,6 +194,50 @@ export const DrawingLayerPoseInspector: React.FC<DrawingLayerPoseInspectorProps>
           <Check className="w-3 h-3" />
           <span>Appliquer au dessin du calque</span>
         </button>
+      )}
+
+      {/* Morphing de forme (Redessiner une clé vectorielle) */}
+      {onToggleMorphRedrawMode && (
+        <div className="pt-1.5 border-t border-slate-100 space-y-1.5">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[10px] font-bold text-slate-500 flex items-center gap-1">
+              <PenTool className="w-3 h-3 text-cyan-600" />
+              Morphing de forme
+            </span>
+            {pose.hasMorphKeyframe && (
+              <span className="text-[10px] font-mono font-bold text-cyan-700 bg-cyan-50 border border-cyan-200 px-1.5 py-0.5 rounded-md">
+                {morphStrokeCount} trait{morphStrokeCount > 1 ? 's' : ''}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={isPlayingPreview}
+              onClick={onToggleMorphRedrawMode}
+              className={`flex-1 py-1.5 px-2 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-40 ${
+                isMorphRedrawMode
+                  ? 'bg-cyan-600 text-white border-cyan-700 shadow-2xs'
+                  : 'bg-cyan-50/80 hover:bg-cyan-100 text-cyan-800 border-cyan-200'
+              }`}
+              title="Redessiner la forme vectorielle de ce calque à cet instant pour l'interpoler avec les autres clés"
+            >
+              <PenTool className="w-3 h-3" />
+              <span>{isMorphRedrawMode ? 'Quitter dessin clé' : 'Redessiner cette clé'}</span>
+            </button>
+            {pose.hasMorphKeyframe && onClearMorphKeyframe && (
+              <button
+                type="button"
+                disabled={isPlayingPreview}
+                onClick={onClearMorphKeyframe}
+                className="p-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-rose-50 hover:border-rose-200 text-slate-500 hover:text-rose-600 cursor-pointer disabled:opacity-40 transition-colors"
+                title="Réinitialiser la forme redessinée de cette clé (conserve position/rotation/échelle)"
+              >
+                <Trash2 className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        </div>
       )}
 
       {/* Pivot d'animation local du calque */}

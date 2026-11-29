@@ -34,13 +34,15 @@ export const LayeredSvgPaths: React.FC<LayeredSvgPathsProps> = ({
     <>
       {[...effectiveLayers].reverse().map((layer) => {
         if (!layer.visible) return null;
-        const layerPaths = paths.filter((p) => {
+        const pose = poses?.[layer.id];
+        const baseLayerPaths = paths.filter((p) => {
           const resolvedId = p.layerId && layerIds.has(p.layerId) ? p.layerId : fallbackLayerId;
           return resolvedId === layer.id;
         });
+        const layerPaths =
+          pose?.morphedPaths && pose.morphedPaths.length > 0 ? pose.morphedPaths : baseLayerPaths;
         if (layerPaths.length === 0) return null;
 
-        const pose = poses?.[layer.id];
         const opacity = pose ? pose.opacity : layer.opacity ?? 1;
 
         return (

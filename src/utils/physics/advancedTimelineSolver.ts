@@ -20,6 +20,7 @@ import {
   pointsToSmoothPath,
   transformSvgPathD,
 } from '../vectorDrawing';
+import { interpolateMorphPaths } from '../strokeMorphSolver';
 
 export const KEYFRAME_TIME_SNAP_TOLERANCE_SEC = 0.025;
 export const ADVANCED_TIMELINE_VIEWBOX_SIZE = 200;
@@ -48,6 +49,8 @@ export interface EvaluatedLayerPose {
   strokeWidthScale: number;
   hasKeyframes: boolean;
   activeKeyframeId?: string;
+  morphedPaths?: VectorPath[];
+  hasMorphKeyframe?: boolean;
 }
 
 export interface AdvancedTimelineRuntimeState {
@@ -91,6 +94,16 @@ export function createDefaultLayerKeyframe(
       overrides.strokeWidthScale !== undefined
         ? Math.max(0.1, Math.min(6, overrides.strokeWidthScale))
         : 1,
+    ...(overrides.morphPaths && overrides.morphPaths.length > 0
+      ? {
+          morphPaths: overrides.morphPaths.map((p) => ({
+            ...p,
+            points: p.points ? p.points.map((pt) => ({ ...pt })) : undefined,
+            rect: p.rect ? { ...p.rect } : undefined,
+            circle: p.circle ? { ...p.circle } : undefined,
+          })),
+        }
+      : {}),
   };
 }
 
@@ -441,6 +454,7 @@ export function evaluateLayerTrackAtTime(params: {
   timeSec: number;
   defaultPivot?: EntityPivot;
   baseSampleColors?: { strokeColor?: string; fillColor?: string };
+  basePaths?: VectorPath[];
   closeLoopToStart?: boolean;
   activeEndSec?: number;
 }): EvaluatedLayerPose {
@@ -450,6 +464,7 @@ export function evaluateLayerTrackAtTime(params: {
     timeSec,
     defaultPivot,
     baseSampleColors,
+    basePaths,
     closeLoopToStart = false,
     activeEndSec,
   } = params;
@@ -475,6 +490,9 @@ export function evaluateLayerTrackAtTime(params: {
   const exactKf = kfs.find(
     (k) => Math.abs(k.timeSec - timeSec) <= KEYFRAME_TIME_SNAP_TOLERANCE_SEC
   );
+  const trackHasMorph = kfs.some((k) => k.morphPaths && k.morphPaths.length > 0);
+  const resolveKfMorphPaths = (kf: LayerKeyframe): VectorPath[] =>
+    kf.morphPaths && kf.morphPaths.length > 0 ? kf.morphPaths : basePaths || [];
 
   const poseFromKf = (kf: LayerKeyframe): EvaluatedLayerPose => ({
     x: kf.x ?? 0,
@@ -491,6 +509,8 @@ export function evaluateLayerTrackAtTime(params: {
     strokeWidthScale: kf.strokeWidthScale ?? 1,
     hasKeyframes: true,
     activeKeyframeId: exactKf?.id,
+    ...(trackHasMorph ? { morphedPaths: resolveKfMorphPaths(kf) } : {}),
+    hasMorphKeyframe: Boolean(exactKf?.morphPaths && exactKf.morphPaths.length > 0),
   });
 
   if (kfs.length === 1 || timeSec <= kfs[0].timeSec) {
@@ -565,6 +585,13 @@ export function evaluateLayerTrackAtTime(params: {
     fillColor = interpolateCssColor(colA, colB, t);
   }
 
+  let morphedPaths: VectorPath[] | undefined;
+  if (trackHasMorph) {
+    const morphA = resolveKfMorphPaths(kfA);
+    const morphB = resolveKfMorphPaths(kfB);
+    morphedPaths = morphA === morphB ? morphA : interpolateMorphPaths(morphA, morphB, t);
+  }
+
   return {
     x: Math.round(lerp(kfA.x ?? 0, kfB.x ?? 0) * 100) / 100,
     y: Math.round(lerp(kfA.y ?? 0, kfB.y ?? 0) * 100) / 100,
@@ -584,7 +611,34 @@ export function evaluateLayerTrackAtTime(params: {
       Math.round(lerp(kfA.strokeWidthScale ?? 1, kfB.strokeWidthScale ?? 1) * 1000) / 1000,
     hasKeyframes: true,
     activeKeyframeId: exactKf?.id,
+    ...(morphedPaths ? { morphedPaths } : {}),
+    hasMorphKeyframe: Boolean(exactKf?.morphPaths && exactKf.morphPaths.length > 0),
   };
+}
+
+export function resolveMorphReferencePaths(params: {
+  timeline?: StateAdvancedTimeline | null;
+  layerId: string;
+  basePaths?: VectorPath[];
+  layers?: DrawingLayer[];
+  timeSec: number;
+}): VectorPath[] {
+  const { timeline, layerId, basePaths, layers, timeSec } = params;
+  const fallback = resolveLayerPaths(basePaths, layerId, layers);
+  const track = timeline?.tracks.find((t) => t.layerId === layerId);
+  if (!track || track.keyframes.length === 0) return fallback;
+  const sorted = [...track.keyframes].sort((a, b) => a.timeSec - b.timeSec);
+  const before = [...sorted]
+    .reverse()
+    .find((k) => k.timeSec < timeSec - KEYFRAME_TIME_SNAP_TOLERANCE_SEC);
+  if (before) {
+    return before.morphPaths && before.morphPaths.length > 0 ? before.morphPaths : fallback;
+  }
+  const after = sorted.find((k) => k.timeSec > timeSec + KEYFRAME_TIME_SNAP_TOLERANCE_SEC);
+  if (after && after.morphPaths && after.morphPaths.length > 0) {
+    return after.morphPaths;
+  }
+  return fallback;
 }
 
 export function evaluateAdvancedTimelineAtTime(params: {
@@ -611,12 +665,14 @@ export function evaluateAdvancedTimelineAtTime(params: {
   for (const layer of effectiveLayers) {
     const defaultPivot = resolveDefaultLayerPivot(paths, layer.id, effectiveLayers);
     const baseSampleColors = resolveLayerSampleColors(paths, layer.id, effectiveLayers);
+    const baseLayerPaths = resolveLayerPaths(paths, layer.id, effectiveLayers);
     result[layer.id] = evaluateLayerTrackAtTime({
       track: trackMap.get(layer.id),
       baseOpacity: layer.opacity ?? 1,
       timeSec,
       defaultPivot,
       baseSampleColors,
+      basePaths: baseLayerPaths,
       closeLoopToStart,
       activeEndSec: range.endSec,
     });
@@ -857,6 +913,7 @@ export function upsertLayerKeyframe(params: {
   timeSec: number;
   patch: Partial<LayerKeyframe>;
   basePose?: EvaluatedLayerPose;
+  baseLayerPaths?: VectorPath[];
 }): { nextTimeline: StateAdvancedTimeline; keyframeId: string } {
   const norm = normalizeAdvancedTimeline(params.timeline);
   const clampedTime = Math.max(
@@ -871,6 +928,36 @@ export function upsertLayerKeyframe(params: {
   if (!targetTrack) {
     targetTrack = { layerId: params.layerId, keyframes: [] };
     tracks.push(targetTrack);
+  }
+
+  // Si on crée une première clé de forme à t > 0 sur une piste vide ou sans clé antérieure,
+  // ancrer automatiquement la forme de base à t = 0 pour obtenir un morphing immédiat.
+  if (
+    params.patch.morphPaths &&
+    params.patch.morphPaths.length > 0 &&
+    clampedTime > KEYFRAME_TIME_SNAP_TOLERANCE_SEC &&
+    !targetTrack.keyframes.some((k) => k.timeSec < clampedTime - KEYFRAME_TIME_SNAP_TOLERANCE_SEC) &&
+    params.baseLayerPaths &&
+    params.baseLayerPaths.length > 0
+  ) {
+    const base = params.basePose;
+    targetTrack.keyframes.push(
+      createDefaultLayerKeyframe(0, {
+        x: base?.x ?? 0,
+        y: base?.y ?? 0,
+        rotation: base?.rotation ?? 0,
+        scaleX: base?.scaleX ?? 1,
+        scaleY: base?.scaleY ?? 1,
+        pivot: base?.pivot ? { ...base.pivot } : { x: 0.5, y: 0.5 },
+        opacity: base?.opacity ?? 1,
+        overrideStrokeColor: base?.overrideStrokeColor ?? false,
+        strokeColor: base?.strokeColor,
+        overrideFillColor: base?.overrideFillColor ?? false,
+        fillColor: base?.fillColor,
+        strokeWidthScale: base?.strokeWidthScale ?? 1,
+        morphPaths: params.baseLayerPaths,
+      })
+    );
   }
 
   const existingIdx = targetTrack.keyframes.findIndex(
@@ -949,6 +1036,32 @@ export function deleteLayerKeyframe(params: {
     return {
       ...tr,
       keyframes: tr.keyframes.filter((kf) => kf.id !== params.keyframeId),
+    };
+  });
+  return normalizeAdvancedTimeline({ ...norm, tracks });
+}
+
+export function clearLayerKeyframeMorphPaths(params: {
+  timeline: StateAdvancedTimeline;
+  layerId: string;
+  keyframeId?: string;
+  timeSec?: number;
+}): StateAdvancedTimeline {
+  const norm = normalizeAdvancedTimeline(params.timeline);
+  const tracks = norm.tracks.map((tr) => {
+    if (tr.layerId !== params.layerId) return tr;
+    return {
+      ...tr,
+      keyframes: tr.keyframes.map((kf) => {
+        const matchesId = params.keyframeId ? kf.id === params.keyframeId : false;
+        const matchesTime =
+          params.timeSec !== undefined
+            ? Math.abs(kf.timeSec - params.timeSec) <= KEYFRAME_TIME_SNAP_TOLERANCE_SEC
+            : false;
+        if (!matchesId && !matchesTime) return kf;
+        const { morphPaths: _removed, ...rest } = kf;
+        return rest;
+      }),
     };
   });
   return normalizeAdvancedTimeline({ ...norm, tracks });

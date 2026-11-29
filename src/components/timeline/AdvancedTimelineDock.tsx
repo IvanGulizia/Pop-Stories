@@ -21,6 +21,7 @@ import {
   ClipboardPaste,
   CopyPlus,
   Plus,
+  PenTool,
 } from 'lucide-react';
 import {
   AnimationLoopMode,
@@ -69,6 +70,8 @@ interface AdvancedTimelineDockProps {
     >,
     commitHistory?: boolean
   ) => void;
+  onStartMorphRedraw?: (layerId: string, timeSec: number) => void;
+  onClearMorphKeyframe?: (layerId: string, keyframeId: string) => void;
 }
 
 type DragTarget =
@@ -141,6 +144,8 @@ export const AdvancedTimelineDock: React.FC<AdvancedTimelineDockProps> = ({
   onUpdateKeyframeEasing,
   onPasteKeyframe,
   onUpdateTimelineMeta,
+  onStartMorphRedraw,
+  onClearMorphKeyframe,
 }) => {
   const { duration, startSec, endSec } = resolveTimelineActiveRange(timeline);
   const trackAreaRef = useRef<HTMLDivElement | null>(null);
@@ -879,6 +884,8 @@ export const AdvancedTimelineDock: React.FC<AdvancedTimelineDockProps> = ({
                         Math.abs(kf.timeSec - playheadTimeSec) <= KEYFRAME_TIME_SNAP_TOLERANCE_SEC;
                       const isSelectedKf =
                         selectedKf?.layerId === layer.id && selectedKf?.keyframeId === kf.id;
+                      const morphCount = kf.morphPaths?.length ?? 0;
+                      const isMorphKf = morphCount > 0;
                       return (
                         <button
                           key={kf.id}
@@ -913,15 +920,23 @@ export const AdvancedTimelineDock: React.FC<AdvancedTimelineDockProps> = ({
                             });
                           }}
                           style={{ left: `${pct}%` }}
-                          className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rotate-45 rounded-[2px] border transition-transform cursor-grab active:cursor-grabbing z-10 ${
-                            isAtPlayhead || isSelectedKf
+                          className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rotate-45 rounded-[2px] border transition-transform cursor-grab active:cursor-grabbing z-10 flex items-center justify-center ${
+                            isMorphKf
+                              ? isAtPlayhead || isSelectedKf
+                                ? 'bg-cyan-600 border-white ring-2 ring-cyan-400/60 scale-110'
+                                : 'bg-cyan-500 border-white hover:bg-cyan-600 hover:scale-110'
+                              : isAtPlayhead || isSelectedKf
                               ? 'bg-indigo-600 border-white ring-2 ring-indigo-500/40 scale-110'
                               : isSelected
                               ? 'bg-indigo-400 border-white hover:bg-indigo-600 hover:scale-110'
                               : 'bg-slate-400 border-white hover:bg-indigo-500 hover:scale-110'
                           }`}
-                          title={`${layer.name} · ${kf.timeSec.toFixed(2)}s (glisser · clic droit options)`}
-                        />
+                          title={`${layer.name} · ${kf.timeSec.toFixed(2)}s${
+                            isMorphKf ? ` · Clé de forme (${morphCount} trait${morphCount > 1 ? 's' : ''})` : ''
+                          } (glisser · clic droit options)`}
+                        >
+                          {isMorphKf && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                        </button>
                       );
                     })}
                   </div>
@@ -1011,6 +1026,34 @@ export const AdvancedTimelineDock: React.FC<AdvancedTimelineDockProps> = ({
                     <span>Coller à cet instant</span>
                   </button>
                 )}
+                {onStartMorphRedraw && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onStartMorphRedraw(contextMenu.layerId, contextMenuKf.timeSec);
+                      setContextMenu(null);
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-xl hover:bg-cyan-50 text-cyan-800 flex items-center gap-2 font-semibold cursor-pointer text-left"
+                  >
+                    <PenTool className="w-3.5 h-3.5 text-cyan-600" />
+                    <span>Redessiner la forme ici</span>
+                  </button>
+                )}
+                {contextMenuKf.morphPaths &&
+                  contextMenuKf.morphPaths.length > 0 &&
+                  onClearMorphKeyframe && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClearMorphKeyframe(contextMenu.layerId, contextMenuKf.id);
+                        setContextMenu(null);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-xl hover:bg-slate-100 text-slate-700 flex items-center gap-2 font-semibold cursor-pointer text-left"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5 text-slate-500" />
+                      <span>Retirer la forme (garder pose)</span>
+                    </button>
+                  )}
                 <div className="my-1 border-t border-slate-100" />
                 <div className="px-2.5 py-1 text-[10px] font-bold text-slate-400">Courbe suivante</div>
                 <div className="grid grid-cols-3 gap-1 px-1.5 pb-1">
@@ -1062,6 +1105,19 @@ export const AdvancedTimelineDock: React.FC<AdvancedTimelineDockProps> = ({
                   <Plus className="w-3.5 h-3.5" />
                   <span>Créer une clé ici</span>
                 </button>
+                {onStartMorphRedraw && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onStartMorphRedraw(contextMenu.layerId, contextMenu.timeSec);
+                      setContextMenu(null);
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-xl hover:bg-cyan-50 text-cyan-800 flex items-center gap-2 font-semibold cursor-pointer text-left"
+                  >
+                    <PenTool className="w-3.5 h-3.5 text-cyan-600" />
+                    <span>Redessiner une clé de forme</span>
+                  </button>
+                )}
                 {copiedKf && (
                   <button
                     type="button"

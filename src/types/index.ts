@@ -886,6 +886,7 @@ export interface LayerKeyframe {
   overrideFillColor?: boolean;
   fillColor?: string;
   strokeWidthScale?: number;
+  morphPaths?: VectorPath[];
 }
 
 export interface LayerKeyframeTrack {

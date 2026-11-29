@@ -141,6 +141,17 @@ interface DrawingCanvasProps {
   onUpsertLayerKeyframe?: (layerId: string) => void;
   onDeleteActiveLayerKeyframe?: (layerId: string) => void;
   onResetLayerPose?: (layerId: string) => void;
+  // Props Morphing vectoriel (Redessiner une clé de forme)
+  isMorphRedrawMode?: boolean;
+  morphReplaceOnStroke?: boolean;
+  morphReferencePaths?: VectorPath[];
+  onToggleMorphRedrawMode?: (active: boolean) => void;
+  onToggleMorphReplaceOnStroke?: (replace: boolean) => void;
+  onCommitLayerMorphPaths?: (
+    layerId: string,
+    timeSec: number,
+    nextMorphPaths: VectorPath[] | undefined
+  ) => void;
 }
 
 export const FINE_CROSSHAIR_CURSOR =
@@ -200,6 +211,12 @@ export function DrawingCanvas({
   onUpsertLayerKeyframe,
   onDeleteActiveLayerKeyframe,
   onResetLayerPose,
+  isMorphRedrawMode = false,
+  morphReplaceOnStroke = true,
+  morphReferencePaths,
+  onToggleMorphRedrawMode,
+  onToggleMorphReplaceOnStroke,
+  onCommitLayerMorphPaths,
 }: DrawingCanvasProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const stylusOnlyDrawing = useSceneStore((s) => Boolean(s.settings?.stylusOnlyDrawing));
@@ -445,6 +462,11 @@ export function DrawingCanvas({
     if (onToggleShowAnimPivot) onToggleShowAnimPivot();
     else setInternalShowAnimPivot((v) => !v);
   };
+  const [morphDragPreview, setMorphDragPreview] = useState<{
+    layerId: string;
+    paths: VectorPath[];
+  } | null>(null);
+  const morphDragPreviewRef = useRef<{ layerId: string; paths: VectorPath[] } | null>(null);
   const prevAdvModeRef = useRef<boolean>(isAdvancedTimelineMode);
   useEffect(() => {
     if (isAdvancedTimelineMode && !prevAdvModeRef.current) {
@@ -454,6 +476,32 @@ export function DrawingCanvas({
     }
     prevAdvModeRef.current = isAdvancedTimelineMode;
   }, [isAdvancedTimelineMode]);
+
+  const prevMorphRedrawRef = useRef<boolean>(isMorphRedrawMode);
+  useEffect(() => {
+    if (isMorphRedrawMode && !prevMorphRedrawRef.current) {
+      setTool((prevTool) =>
+        prevTool === 'select' || prevTool === 'hotspot' ? 'pencil' : prevTool
+      );
+      setAdvSelectMode('paths');
+      setSelectedPathIds([]);
+      setActivePolylinePoints([]);
+    } else if (!isMorphRedrawMode && prevMorphRedrawRef.current) {
+      morphDragPreviewRef.current = null;
+      setMorphDragPreview(null);
+      if (isAdvancedTimelineMode) {
+        setTool('select');
+        setAdvSelectMode('layer');
+        setSelectedPathIds([]);
+      }
+    }
+    prevMorphRedrawRef.current = isMorphRedrawMode;
+  }, [isMorphRedrawMode, isAdvancedTimelineMode]);
+
+  useEffect(() => {
+    morphDragPreviewRef.current = null;
+    setMorphDragPreview(null);
+  }, [playheadTimeSec, activeLayerId]);
   const [colliderType, setColliderType] = useState<ColliderType>(
     initialColliderBounds?.shape || initialColliderType
   );
@@ -580,6 +628,18 @@ export function DrawingCanvas({
   onExternalRedoRef.current = onExternalRedo;
   const updatePathsWithHistoryRef = useRef(updatePathsWithHistory);
   updatePathsWithHistoryRef.current = updatePathsWithHistory;
+  const isMorphRedrawModeRef = useRef<boolean>(isMorphRedrawMode);
+  isMorphRedrawModeRef.current = isMorphRedrawMode;
+  const playheadTimeSecRef = useRef<number>(playheadTimeSec);
+  playheadTimeSecRef.current = playheadTimeSec;
+  const activeLayerIdRef = useRef<string>(activeLayerId);
+  activeLayerIdRef.current = activeLayerId;
+  const advancedLayerPosesRef = useRef(advancedLayerPoses);
+  advancedLayerPosesRef.current = advancedLayerPoses;
+  const onCommitLayerMorphPathsRef = useRef(onCommitLayerMorphPaths);
+  onCommitLayerMorphPathsRef.current = onCommitLayerMorphPaths;
+  const isAdvancedTimelineModeRef = useRef<boolean>(isAdvancedTimelineMode);
+  isAdvancedTimelineModeRef.current = isAdvancedTimelineMode;
 
   // Exposer Annuler / Rétablir / Effacer / Pelure au header parent (Mode Dessin Unifié)
   useEffect(() => {
@@ -640,6 +700,30 @@ export function DrawingCanvas({
         else handleRedoRef.current();
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIdsRef.current.length > 0) {
         e.preventDefault();
+        if (
+          isMorphRedrawModeRef.current &&
+          isAdvancedTimelineModeRef.current &&
+          onCommitLayerMorphPathsRef.current
+        ) {
+          const curLayerId = activeLayerIdRef.current;
+          const pose = advancedLayerPosesRef.current?.[curLayerId];
+          const sourceMorph =
+            morphDragPreviewRef.current?.layerId === curLayerId
+              ? morphDragPreviewRef.current.paths
+              : pose?.morphedPaths && pose.morphedPaths.length > 0
+              ? pose.morphedPaths
+              : pathsRef.current.filter(
+                  (p) => (p.layerId || layersRef.current[layersRef.current.length - 1]?.id || 'layer-1') === curLayerId
+                );
+          const updatedMorph = sourceMorph.filter((p) => !selectedIdsRef.current.includes(p.id));
+          setSelectedPathIds([]);
+          onCommitLayerMorphPathsRef.current(
+            curLayerId,
+            playheadTimeSecRef.current,
+            updatedMorph.length > 0 ? updatedMorph : undefined
+          );
+          return;
+        }
         const updated = pathsRef.current.filter((p) => !selectedIdsRef.current.includes(p.id));
         setSelectedPathIds([]);
         updatePathsWithHistoryRef.current(updated);
@@ -715,9 +799,31 @@ export function DrawingCanvas({
   }, [availableOnionStates, selectedOnionStateId]);
 
   const activeOnionReference = availableOnionStates.find((s) => s.id === selectedOnionStateId);
-  const selectedPaths = paths.filter((p) => selectedPathIds.includes(p.id));
-  const primarySelectedPath = selectedPaths[0] || null;
   const activeLayer = layers.find((l) => l.id === activeLayerId) || layers[0];
+  const fallbackLayerIdInline = layers[layers.length - 1]?.id || 'layer-1';
+  const activeEditablePathsList = useMemo(() => {
+    if (isAdvancedTimelineMode && isMorphRedrawMode) {
+      if (morphDragPreview && morphDragPreview.layerId === activeLayerId) {
+        return morphDragPreview.paths;
+      }
+      const pose = advancedLayerPoses?.[activeLayerId];
+      if (pose?.morphedPaths && pose.morphedPaths.length > 0) {
+        return pose.morphedPaths.map((p) => (p.layerId ? p : { ...p, layerId: activeLayerId }));
+      }
+      return paths.filter((p) => (p.layerId || fallbackLayerIdInline) === activeLayerId);
+    }
+    return paths;
+  }, [
+    isAdvancedTimelineMode,
+    isMorphRedrawMode,
+    morphDragPreview,
+    advancedLayerPoses,
+    activeLayerId,
+    paths,
+    fallbackLayerIdInline,
+  ]);
+  const selectedPaths = activeEditablePathsList.filter((p) => selectedPathIds.includes(p.id));
+  const primarySelectedPath = selectedPaths[0] || null;
 
   // Sync properties when selecting shapes
   useEffect(() => {
@@ -982,10 +1088,40 @@ export function DrawingCanvas({
     return pose ? inverseTransformVectorPathByPose(newPath, pose) : newPath;
   };
 
+  const getActiveMorphEditablePaths = (layerId = activeLayerId): VectorPath[] => {
+    if (morphDragPreviewRef.current && morphDragPreviewRef.current.layerId === layerId) {
+      return morphDragPreviewRef.current.paths;
+    }
+    const pose = getActiveLayerPose(layerId);
+    if (pose?.morphedPaths && pose.morphedPaths.length > 0) {
+      return pose.morphedPaths.map((p) => (p.layerId ? p : { ...p, layerId }));
+    }
+    return pathsRef.current.filter((p) => (p.layerId || fallbackLayerId) === layerId);
+  };
+
+  const commitMorphPathsDirect = (
+    nextMorphPaths: VectorPath[] | undefined,
+    layerId = activeLayerId
+  ) => {
+    morphDragPreviewRef.current = null;
+    setMorphDragPreview(null);
+    onCommitLayerMorphPaths?.(layerId, playheadTimeSec, nextMorphPaths);
+  };
+
+  const commitMorphStrokeAdded = (rawPath: VectorPath) => {
+    const localPath = { ...toLayerLocalPath(rawPath), layerId: activeLayerId };
+    const nextMorph = morphReplaceOnStroke
+      ? [localPath]
+      : [...getActiveMorphEditablePaths(activeLayerId), localPath];
+    commitMorphPathsDirect(nextMorph, activeLayerId);
+  };
+
   const handleSelectAllOnActiveLayer = () => {
-    const layerIds = pathsRef.current
-      .filter((p) => (p.layerId || fallbackLayerId) === activeLayerId)
-      .map((p) => p.id);
+    const source =
+      isAdvancedTimelineMode && isMorphRedrawMode
+        ? getActiveMorphEditablePaths(activeLayerId)
+        : pathsRef.current.filter((p) => (p.layerId || fallbackLayerId) === activeLayerId);
+    const layerIds = source.map((p) => p.id);
     setTool('select');
     setAdvSelectMode('paths');
     setSelectedPathIds(layerIds);
@@ -1005,6 +1141,23 @@ export function DrawingCanvas({
   // Partial eraser execution (partagé)
   const applyPartialEraser = (pt: VectorPoint, radius = Math.max(8, strokeWidth * 1.5)) => {
     const localPt = toLayerLocalPt(pt);
+    if (isAdvancedTimelineMode && isMorphRedrawMode && onCommitLayerMorphPaths) {
+      const sourceMorph = getActiveMorphEditablePaths(activeLayerId);
+      const { nextPaths, changed } = erasePathsAtPoint(
+        sourceMorph,
+        localPt,
+        radius,
+        activeLayerId,
+        activeLayerId
+      );
+      if (changed) {
+        hasErasedInCurrentStrokeRef.current = true;
+        const nextPreview = { layerId: activeLayerId, paths: nextPaths };
+        morphDragPreviewRef.current = nextPreview;
+        setMorphDragPreview(nextPreview);
+      }
+      return;
+    }
     const { nextPaths, changed } = erasePathsAtPoint(
       pathsRef.current,
       localPt,
@@ -1022,6 +1175,24 @@ export function DrawingCanvas({
   // Whole-stroke drag eraser execution (partagé)
   const applyStrokeEraser = (pt: VectorPoint, radius = 8) => {
     const localPt = toLayerLocalPt(pt);
+    if (isAdvancedTimelineMode && isMorphRedrawMode && onCommitLayerMorphPaths) {
+      const sourceMorph = getActiveMorphEditablePaths(activeLayerId);
+      const { nextPaths, changed } = eraseWholeStrokesAtPoint(
+        sourceMorph,
+        localPt,
+        radius,
+        activeLayerId,
+        activeLayerId
+      );
+      if (changed) {
+        hasErasedInCurrentStrokeRef.current = true;
+        setSelectedPathIds((prev) => prev.filter((id) => nextPaths.some((p) => p.id === id)));
+        const nextPreview = { layerId: activeLayerId, paths: nextPaths };
+        morphDragPreviewRef.current = nextPreview;
+        setMorphDragPreview(nextPreview);
+      }
+      return;
+    }
     const { nextPaths, changed } = eraseWholeStrokesAtPoint(
       pathsRef.current,
       localPt,
@@ -1078,7 +1249,7 @@ export function DrawingCanvas({
     }
 
     if (tool === 'select') {
-      if (isAdvancedTimelineMode && advSelectMode === 'layer') {
+      if (isAdvancedTimelineMode && advSelectMode === 'layer' && !isMorphRedrawMode) {
         return;
       }
       if (!e.shiftKey) {
@@ -1098,20 +1269,24 @@ export function DrawingCanvas({
 
     if (tool === 'bucket') {
       const localPt = toLayerLocalPt(pt);
-      // Si l'utilisateur clique directement sur le contour/bordure d'un tracé ou d'une forme visible et déverrouillée,
-      // recolorer le contour avec la couleur de contour active (ou de remplissage en secours)
-      const currentPaths = pathsRef.current;
-      const orderedVisibleUnlockedPaths = [...layersRef.current]
-        .reverse()
-        .filter((l) => l.visible && !l.locked)
-        .flatMap((l) =>
-          currentPaths
-            .filter((p) => (p.layerId || fallbackLayerId) === l.id)
-            .map((p) => {
-              const lPose = getActiveLayerPose(l.id);
-              return lPose ? transformVectorPathByPose(p, lPose) : p;
-            })
-        );
+      const isMorphBucket = isAdvancedTimelineMode && isMorphRedrawMode && Boolean(onCommitLayerMorphPaths);
+      const currentPaths = isMorphBucket ? getActiveMorphEditablePaths(activeLayerId) : pathsRef.current;
+      const orderedVisibleUnlockedPaths = isMorphBucket
+        ? currentPaths.map((p) => {
+            const lPose = getActiveLayerPose(activeLayerId);
+            return lPose ? transformVectorPathByPose(p, lPose) : p;
+          })
+        : [...layersRef.current]
+            .reverse()
+            .filter((l) => l.visible && !l.locked)
+            .flatMap((l) =>
+              currentPaths
+                .filter((p) => (p.layerId || fallbackLayerId) === l.id)
+                .map((p) => {
+                  const lPose = getActiveLayerPose(l.id);
+                  return lPose ? transformVectorPathByPose(p, lPose) : p;
+                })
+            );
       const hitStrokePath = findPathStrokeAtPoint(pt, orderedVisibleUnlockedPaths, 3.5);
       if (hitStrokePath) {
         const nextStroke =
@@ -1131,7 +1306,8 @@ export function DrawingCanvas({
             ? { ...p, stroke: nextStroke, strokeColorId: nextStrokeId }
             : p
         );
-        updatePathsWithHistory(updated);
+        if (isMorphBucket) commitMorphPathsDirect(updated, activeLayerId);
+        else updatePathsWithHistory(updated);
         return;
       }
 
@@ -1147,18 +1323,22 @@ export function DrawingCanvas({
           : strokeColor !== 'none'
           ? selectedStrokePaletteId || undefined
           : 'pal-1';
-      const activeOnlyRaw = currentPaths.filter((p) => (p.layerId || fallbackLayerId) === activeLayerId);
+      const activeOnlyRaw = isMorphBucket
+        ? currentPaths
+        : currentPaths.filter((p) => (p.layerId || fallbackLayerId) === activeLayerId);
       const result = applyBucketFill(localPt.x, localPt.y, activeOnlyRaw, activeColor, activeLayerId);
       if (result) {
         if (result.type === 'update_path') {
           const updated = currentPaths.map((p) =>
             p.id === result.pathId ? { ...result.updatedPath, fillColorId: activeColorId } : p
           );
-          updatePathsWithHistory(updated);
+          if (isMorphBucket) commitMorphPathsDirect(updated, activeLayerId);
+          else updatePathsWithHistory(updated);
         } else if (result.type === 'new_path') {
           // Insérer le remplissage en arrière-plan sous les contours existants
           const updated = [{ ...result.newPath, fillColorId: activeColorId }, ...currentPaths];
-          updatePathsWithHistory(updated);
+          if (isMorphBucket) commitMorphPathsDirect(updated, activeLayerId);
+          else updatePathsWithHistory(updated);
         }
       }
       return;
@@ -1311,6 +1491,7 @@ export function DrawingCanvas({
 
     // Select Tool: Marquee drag, multi-shape translation, or 8-handle scaling
     if (tool === 'select') {
+      const isMorphSelect = isAdvancedTimelineMode && isMorphRedrawMode && Boolean(onCommitLayerMorphPaths);
       if (isMarqueeSelecting && startPoint) {
         const mx = Math.min(startPoint.x, pt.x);
         const my = Math.min(startPoint.y, pt.y);
@@ -1319,8 +1500,9 @@ export function DrawingCanvas({
         setMarqueeRect({ x: mx, y: my, width: mw, height: mh });
 
         const hitIds: string[] = [];
-        paths.forEach((p) => {
-          const pLayerId = p.layerId || fallbackLayerId;
+        const marqueeSource = isMorphSelect ? getActiveMorphEditablePaths(activeLayerId) : paths;
+        marqueeSource.forEach((p) => {
+          const pLayerId = isMorphSelect ? activeLayerId : p.layerId || fallbackLayerId;
           if (isAdvancedTimelineMode && pLayerId !== activeLayerId) return;
           const pose = getActiveLayerPose(pLayerId);
           const rendered = pose ? transformVectorPathByPose(p, pose) : p;
@@ -1350,10 +1532,19 @@ export function DrawingCanvas({
         const dy = curLocal.y - prevLocal.y;
         if (Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01) {
           hasMutatedDuringDragRef.current = true;
-          const updated = pathsRef.current.map((p) =>
-            selectedPathIds.includes(p.id) ? translatePath(p, dx, dy) : p
-          );
-          commitPaths(updated);
+          if (isMorphSelect) {
+            const updatedMorph = getActiveMorphEditablePaths(activeLayerId).map((p) =>
+              selectedPathIds.includes(p.id) ? translatePath(p, dx, dy) : p
+            );
+            const nextPreview = { layerId: activeLayerId, paths: updatedMorph };
+            morphDragPreviewRef.current = nextPreview;
+            setMorphDragPreview(nextPreview);
+          } else {
+            const updated = pathsRef.current.map((p) =>
+              selectedPathIds.includes(p.id) ? translatePath(p, dx, dy) : p
+            );
+            commitPaths(updated);
+          }
           setDragStartMouse(pt);
         }
         return;
@@ -1371,11 +1562,21 @@ export function DrawingCanvas({
           altKey: e.altKey,
         });
         hasMutatedDuringDragRef.current = true;
-        const updated = pathsRef.current.map((p) => {
-          const orig = initMap.get(p.id);
-          return orig ? scalePathInBounds(orig, initialBounds, nextBounds) : p;
-        });
-        commitPaths(updated);
+        if (isMorphSelect) {
+          const updatedMorph = getActiveMorphEditablePaths(activeLayerId).map((p) => {
+            const orig = initMap.get(p.id);
+            return orig ? scalePathInBounds(orig, initialBounds, nextBounds) : p;
+          });
+          const nextPreview = { layerId: activeLayerId, paths: updatedMorph };
+          morphDragPreviewRef.current = nextPreview;
+          setMorphDragPreview(nextPreview);
+        } else {
+          const updated = pathsRef.current.map((p) => {
+            const orig = initMap.get(p.id);
+            return orig ? scalePathInBounds(orig, initialBounds, nextBounds) : p;
+          });
+          commitPaths(updated);
+        }
         return;
       }
     }
@@ -1450,9 +1651,17 @@ export function DrawingCanvas({
       setIsErasingPartial(false);
       setIsErasingStroke(false);
       if (hasErasedInCurrentStrokeRef.current) {
+        hasErasedInCurrentStrokeRef.current = false;
+        if (isAdvancedTimelineMode && isMorphRedrawMode && onCommitLayerMorphPaths) {
+          const finalMorph = morphDragPreviewRef.current?.paths;
+          commitMorphPathsDirect(
+            finalMorph && finalMorph.length > 0 ? finalMorph : undefined,
+            activeLayerId
+          );
+          return;
+        }
         pushHistoryState(pathsRef.current);
         notifyChange(pathsRef.current);
-        hasErasedInCurrentStrokeRef.current = false;
       }
       return;
     }
@@ -1471,6 +1680,13 @@ export function DrawingCanvas({
       setDragStartMouse(null);
       if (hasMutatedDuringDragRef.current) {
         hasMutatedDuringDragRef.current = false;
+        if (isAdvancedTimelineMode && isMorphRedrawMode && onCommitLayerMorphPaths) {
+          const finalMorph = morphDragPreviewRef.current?.paths;
+          if (finalMorph) {
+            commitMorphPathsDirect(finalMorph, activeLayerId);
+          }
+          return;
+        }
         pushHistoryState(pathsRef.current);
         notifyChange(pathsRef.current);
       }
@@ -1482,6 +1698,7 @@ export function DrawingCanvas({
 
     const activeStrokePoints = currentPointsRef.current.length > 0 ? currentPointsRef.current : currentPoints;
     const basePaths = pathsRef.current;
+    const isMorphDrawing = isAdvancedTimelineMode && isMorphRedrawMode && Boolean(onCommitLayerMorphPaths);
 
     if (tool === 'pencil' && activeStrokePoints.length > 0) {
       const d = pointsToSmoothPath(activeStrokePoints, false);
@@ -1496,8 +1713,12 @@ export function DrawingCanvas({
         points: activeStrokePoints,
         layerId: activeLayerId,
       };
-      const updated = [...basePaths, toLayerLocalPath(rawPath)];
-      updatePathsWithHistory(updated);
+      if (isMorphDrawing) {
+        commitMorphStrokeAdded(rawPath);
+      } else {
+        const updated = [...basePaths, toLayerLocalPath(rawPath)];
+        updatePathsWithHistory(updated);
+      }
     } else if (tool === 'line' && startPoint && currentPoint) {
       if (Math.hypot(currentPoint.x - startPoint.x, currentPoint.y - startPoint.y) >= 1.5) {
         const rawPath: VectorPath = {
@@ -1511,7 +1732,11 @@ export function DrawingCanvas({
           points: [startPoint, currentPoint],
           layerId: activeLayerId,
         };
-        updatePathsWithHistory([...basePaths, toLayerLocalPath(rawPath)]);
+        if (isMorphDrawing) {
+          commitMorphStrokeAdded(rawPath);
+        } else {
+          updatePathsWithHistory([...basePaths, toLayerLocalPath(rawPath)]);
+        }
       }
     } else if (tool === 'circle' && startPoint && currentPoint) {
       const cx = (startPoint.x + currentPoint.x) / 2;
@@ -1531,10 +1756,14 @@ export function DrawingCanvas({
           points: generateCirclePerimeterPoints(cx, cy, r),
           layerId: activeLayerId,
         };
-        const updated = [...basePaths, toLayerLocalPath(rawPath)];
-        setSelectedPathIds([rawPath.id]);
-        if (isAdvancedTimelineMode) setAdvSelectMode('paths');
-        updatePathsWithHistory(updated);
+        if (isMorphDrawing) {
+          commitMorphStrokeAdded(rawPath);
+        } else {
+          const updated = [...basePaths, toLayerLocalPath(rawPath)];
+          setSelectedPathIds([rawPath.id]);
+          if (isAdvancedTimelineMode) setAdvSelectMode('paths');
+          updatePathsWithHistory(updated);
+        }
       }
     } else if (tool === 'lasso_fill' && activeStrokePoints.length > 1) {
       const d = pointsToSmoothPath(activeStrokePoints, true);
@@ -1552,8 +1781,12 @@ export function DrawingCanvas({
         points: activeStrokePoints,
         layerId: activeLayerId,
       };
-      const updated = [...basePaths, toLayerLocalPath(rawPath)];
-      updatePathsWithHistory(updated);
+      if (isMorphDrawing) {
+        commitMorphStrokeAdded(rawPath);
+      } else {
+        const updated = [...basePaths, toLayerLocalPath(rawPath)];
+        updatePathsWithHistory(updated);
+      }
     } else if (tool === 'rectangle' && currentRect && Math.abs(currentRect.width) > 4) {
       const d = generateRoundedRectPath(currentRect);
       const rawPath: VectorPath = {
@@ -1568,11 +1801,15 @@ export function DrawingCanvas({
         rect: currentRect,
         layerId: activeLayerId,
       };
-      const updated = [...basePaths, toLayerLocalPath(rawPath)];
-      setSelectedPathIds([rawPath.id]);
-      setTool('select');
-      if (isAdvancedTimelineMode) setAdvSelectMode('paths');
-      updatePathsWithHistory(updated);
+      if (isMorphDrawing) {
+        commitMorphStrokeAdded(rawPath);
+      } else {
+        const updated = [...basePaths, toLayerLocalPath(rawPath)];
+        setSelectedPathIds([rawPath.id]);
+        setTool('select');
+        if (isAdvancedTimelineMode) setAdvSelectMode('paths');
+        updatePathsWithHistory(updated);
+      }
     }
 
     currentPointsRef.current = [];
@@ -1600,8 +1837,12 @@ export function DrawingCanvas({
       points: activePolylinePoints,
       layerId: activeLayerId,
     };
-    const updated = [...pathsRef.current, toLayerLocalPath(rawPath)];
     setActivePolylinePoints([]);
+    if (isAdvancedTimelineMode && isMorphRedrawMode && onCommitLayerMorphPaths) {
+      commitMorphStrokeAdded(rawPath);
+      return;
+    }
+    const updated = [...pathsRef.current, toLayerLocalPath(rawPath)];
     setSelectedPathIds([rawPath.id]);
     setTool('select');
     if (isAdvancedTimelineMode) setAdvSelectMode('paths');
@@ -1610,7 +1851,8 @@ export function DrawingCanvas({
 
   const handleShapeClick = (p: VectorPath, e: React.MouseEvent | React.PointerEvent) => {
     e.stopPropagation();
-    const currentPaths = pathsRef.current;
+    const isMorphClick = isAdvancedTimelineMode && isMorphRedrawMode && Boolean(onCommitLayerMorphPaths);
+    const currentPaths = isMorphClick ? getActiveMorphEditablePaths(activeLayerId) : pathsRef.current;
     if (tool === 'bucket') {
       const activeColor =
         fillColor !== 'none'
@@ -1626,19 +1868,19 @@ export function DrawingCanvas({
           : 'pal-1';
       const svgEl = svgRef.current;
       if (svgEl) {
-        const rect = svgEl.getBoundingClientRect();
-        const clickX = ((e.clientX - rect.left) / rect.width) * 200;
-        const clickY = ((e.clientY - rect.top) / rect.height) * 200;
-        const result = applyBucketFill(clickX, clickY, currentPaths, activeColor, activeLayerId);
+        const pt = toLayerLocalPt(getSVGCoordinates(e));
+        const result = applyBucketFill(pt.x, pt.y, currentPaths, activeColor, activeLayerId);
         if (result) {
           if (result.type === 'update_path') {
             const updated = currentPaths.map((item) =>
               item.id === result.pathId ? { ...result.updatedPath, fillColorId: activeColorId } : item
             );
-            updatePathsWithHistory(updated);
+            if (isMorphClick) commitMorphPathsDirect(updated, activeLayerId);
+            else updatePathsWithHistory(updated);
           } else if (result.type === 'new_path') {
             const updated = [{ ...result.newPath, fillColorId: activeColorId }, ...currentPaths];
-            updatePathsWithHistory(updated);
+            if (isMorphClick) commitMorphPathsDirect(updated, activeLayerId);
+            else updatePathsWithHistory(updated);
           }
         } else {
           // Si on clique sur une forme et qu'aucune cavité séparée n'est trouvée, colorer directement la forme
@@ -1646,7 +1888,8 @@ export function DrawingCanvas({
           const updated = currentPaths.map((item) =>
             item.id === p.id ? { ...item, fill: activeColor, fillColorId: activeColorId, d: closedD } : item
           );
-          updatePathsWithHistory(updated);
+          if (isMorphClick) commitMorphPathsDirect(updated, activeLayerId);
+          else updatePathsWithHistory(updated);
         }
       }
       return;
@@ -1654,7 +1897,11 @@ export function DrawingCanvas({
     if (tool === 'eraser_stroke') {
       const updated = currentPaths.filter((item) => item.id !== p.id);
       setSelectedPathIds((prev) => prev.filter((id) => id !== p.id));
-      updatePathsWithHistory(updated);
+      if (isMorphClick) {
+        commitMorphPathsDirect(updated.length > 0 ? updated : undefined, activeLayerId);
+      } else {
+        updatePathsWithHistory(updated);
+      }
       return;
     }
     if (tool === 'select') {
@@ -1681,7 +1928,9 @@ export function DrawingCanvas({
     }>
   ) => {
     if (selectedPathIds.length === 0) return;
-    const updated = pathsRef.current.map((p) => {
+    const isMorphEdit = isAdvancedTimelineMode && isMorphRedrawMode && Boolean(onCommitLayerMorphPaths);
+    const sourcePaths = isMorphEdit ? getActiveMorphEditablePaths(activeLayerId) : pathsRef.current;
+    const updated = sourcePaths.map((p) => {
       if (!selectedPathIds.includes(p.id)) return p;
       let newRect = p.rect;
       let newD = p.d;
@@ -1703,28 +1952,40 @@ export function DrawingCanvas({
       };
     });
 
-    updatePathsWithHistory(updated);
+    if (isMorphEdit) commitMorphPathsDirect(updated, activeLayerId);
+    else updatePathsWithHistory(updated);
   };
 
   const handleDuplicateSelected = () => {
     if (selectedPathIds.length === 0) return;
+    const isMorphDup = isAdvancedTimelineMode && isMorphRedrawMode && Boolean(onCommitLayerMorphPaths);
+    const sourcePaths = isMorphDup ? getActiveMorphEditablePaths(activeLayerId) : pathsRef.current;
     const newSelectedIds: string[] = [];
     const duplicatedPaths: VectorPath[] = [];
 
-    pathsRef.current.forEach((p) => {
+    sourcePaths.forEach((p) => {
       if (!selectedPathIds.includes(p.id)) return;
       const newId = `path-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
       newSelectedIds.push(newId);
       duplicatedPaths.push({ ...translatePath(p, 10, 10), id: newId });
     });
 
-    const updated = [...pathsRef.current, ...duplicatedPaths];
+    const updated = [...sourcePaths, ...duplicatedPaths];
     setSelectedPathIds(newSelectedIds);
-    updatePathsWithHistory(updated);
+    if (isMorphDup) commitMorphPathsDirect(updated, activeLayerId);
+    else updatePathsWithHistory(updated);
   };
 
   const handleDeleteSelected = () => {
     if (selectedPathIds.length === 0) return;
+    if (isAdvancedTimelineMode && isMorphRedrawMode && onCommitLayerMorphPaths) {
+      const updated = getActiveMorphEditablePaths(activeLayerId).filter(
+        (p) => !selectedPathIds.includes(p.id)
+      );
+      setSelectedPathIds([]);
+      commitMorphPathsDirect(updated.length > 0 ? updated : undefined, activeLayerId);
+      return;
+    }
     const updated = pathsRef.current.filter((p) => !selectedPathIds.includes(p.id));
     setSelectedPathIds([]);
     updatePathsWithHistory(updated);
@@ -1735,6 +1996,10 @@ export function DrawingCanvas({
     setCurrentPoints([]);
     setActivePolylinePoints([]);
     setSelectedPathIds([]);
+    if (isAdvancedTimelineMode && isMorphRedrawMode && onCommitLayerMorphPaths) {
+      commitMorphPathsDirect(undefined, activeLayerId);
+      return;
+    }
     updatePathsWithHistory([]);
   };
 
@@ -1762,7 +2027,7 @@ export function DrawingCanvas({
     if (onHotspotChange) onHotspotChange(defaultPos);
   };
 
-  const selectedBounds = getSelectionBoundingBox(paths, selectedPathIds);
+  const selectedBounds = getSelectionBoundingBox(activeEditablePathsList, selectedPathIds);
   const overallBounds = getDrawingOverallBounds();
 
   return (
@@ -1797,8 +2062,65 @@ export function DrawingCanvas({
           pathCount={paths.length}
         />
 
+        {/* Bannière dédiée au mode Redessiner une clé de forme (Morphing vectoriel) */}
+        {isAdvancedTimelineMode && isMorphRedrawMode && (
+          <div className="mb-2 flex items-center gap-2 bg-cyan-50 border border-cyan-300 px-2.5 py-1 rounded-xl shadow-2xs shrink-0 flex-wrap justify-center">
+            <span className="text-[11px] font-bold text-cyan-900 flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-cyan-500 animate-pulse" />
+              Clé de forme · {activeLayer?.name || 'Calque'} · {playheadTimeSec.toFixed(2)}s
+            </span>
+            {onToggleMorphReplaceOnStroke && (
+              <div className="inline-flex items-center p-0.5 rounded-lg bg-white border border-cyan-200">
+                <button
+                  type="button"
+                  onClick={() => onToggleMorphReplaceOnStroke(true)}
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold cursor-pointer transition-colors ${
+                    morphReplaceOnStroke
+                      ? 'bg-cyan-600 text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                  title="Remplacer la forme de cette clé en 1 tracé (idéal 1 trait = 1 calque)"
+                >
+                  Remplacer au tracé
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onToggleMorphReplaceOnStroke(false)}
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold cursor-pointer transition-colors ${
+                    !morphReplaceOnStroke
+                      ? 'bg-cyan-600 text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                  title="Ajouter plusieurs tracés dans cette clé de forme"
+                >
+                  Ajouter des traits
+                </button>
+              </div>
+            )}
+            {advancedLayerPoses?.[activeLayerId]?.hasMorphKeyframe && onCommitLayerMorphPaths && (
+              <button
+                type="button"
+                onClick={() => commitMorphPathsDirect(undefined, activeLayerId)}
+                className="px-2 py-0.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 text-[10px] font-bold cursor-pointer transition-colors"
+                title="Supprimer le dessin spécifique de cette clé"
+              >
+                Réinitialiser forme
+              </button>
+            )}
+            {onToggleMorphRedrawMode && (
+              <button
+                type="button"
+                onClick={() => onToggleMorphRedrawMode(false)}
+                className="px-2.5 py-0.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-bold cursor-pointer transition-colors"
+              >
+                Terminer
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Sélecteur rapide en mode Timeline Avancée + Outil Sélection : Animer (Clés) vs Éditer (Calque / Tracés) */}
-        {isAdvancedTimelineMode && tool === 'select' && (
+        {isAdvancedTimelineMode && !isMorphRedrawMode && tool === 'select' && (
           <div className="mb-2 flex items-center gap-1.5 bg-white border border-slate-200 px-2 py-1 rounded-xl shadow-2xs shrink-0 flex-wrap justify-center">
             <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200">
               <button
@@ -1952,16 +2274,61 @@ export function DrawingCanvas({
               </g>
             )}
 
+            {/* Repère fantôme (Onion Skin de morphing) lors du redessin d'une clé de forme */}
+            {isAdvancedTimelineMode &&
+              isMorphRedrawMode &&
+              morphReferencePaths &&
+              morphReferencePaths.length > 0 && (() => {
+                const refPose = advancedLayerPoses?.[activeLayerId];
+                return (
+                  <g opacity={0.28} className="pointer-events-none select-none">
+                    {morphReferencePaths.map((refPath, idx) => {
+                      const p = refPose ? transformVectorPathByPose(refPath, refPose) : refPath;
+                      return (
+                        <path
+                          key={`morph-ghost-${p.id || idx}`}
+                          d={p.d}
+                          stroke={p.stroke && p.stroke !== 'none' ? p.stroke : '#0891b2'}
+                          strokeWidth={p.strokeWidth || 3}
+                          strokeDasharray="3.5 2.5"
+                          fill={p.fill && p.fill !== 'none' ? p.fill : 'none'}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      );
+                    })}
+                  </g>
+                );
+              })()}
+
             {/* Tracés existants groupés par calques (transformés géométriquement pour conserver une épaisseur de trait parfaitement isotrope) */}
             {[...layers].reverse().map((layer) => {
               if (!layer.visible) return null;
-              const layerPaths = paths.filter(
+              const baseLayerPaths = paths.filter(
                 (p) => (p.layerId || layers[layers.length - 1]?.id || 'layer-1') === layer.id
               );
               const advPose = isAdvancedTimelineMode ? advancedLayerPoses?.[layer.id] : undefined;
+              const dragMorph =
+                isMorphRedrawMode && morphDragPreview?.layerId === layer.id
+                  ? morphDragPreview.paths
+                  : null;
+              const hideInitialForReplace =
+                isMorphRedrawMode &&
+                layer.id === activeLayerId &&
+                morphReplaceOnStroke &&
+                !advPose?.hasMorphKeyframe &&
+                !dragMorph;
+              const layerPaths = hideInitialForReplace
+                ? []
+                : dragMorph
+                ? dragMorph
+                : advPose?.morphedPaths && advPose.morphedPaths.length > 0
+                ? advPose.morphedPaths.map((p) => (p.layerId ? p : { ...p, layerId: layer.id }))
+                : baseLayerPaths;
               const layerOpacity = advPose ? advPose.opacity : layer.opacity ?? 1;
               const isLayerAnimGizmoBlocking =
                 isAdvancedTimelineMode &&
+                !isMorphRedrawMode &&
                 !isPlayingPreview &&
                 tool === 'select' &&
                 advSelectMode === 'layer' &&
@@ -2019,7 +2386,12 @@ export function DrawingCanvas({
                         }`}
                         onClick={(e) => {
                           if (layer.locked) return;
-                          if (isAdvancedTimelineMode && tool === 'select' && advSelectMode === 'layer') {
+                          if (
+                            isAdvancedTimelineMode &&
+                            !isMorphRedrawMode &&
+                            tool === 'select' &&
+                            advSelectMode === 'layer'
+                          ) {
                             e.stopPropagation();
                             selectActiveLayer(layer.id);
                             return;
@@ -2028,7 +2400,12 @@ export function DrawingCanvas({
                         }}
                         onPointerDown={(e) => {
                           if (layer.locked || isPlayingPreview) return;
-                          if (isAdvancedTimelineMode && tool === 'select' && advSelectMode === 'layer') {
+                          if (
+                            isAdvancedTimelineMode &&
+                            !isMorphRedrawMode &&
+                            tool === 'select' &&
+                            advSelectMode === 'layer'
+                          ) {
                             e.stopPropagation();
                             selectActiveLayer(layer.id);
                             return;
@@ -2036,6 +2413,7 @@ export function DrawingCanvas({
                           if (tool === 'select') {
                             e.stopPropagation();
                             if (isAdvancedTimelineMode && layer.id !== activeLayerId) {
+                              if (isMorphRedrawMode) return;
                               selectActiveLayer(layer.id);
                             }
                             try {
@@ -2064,6 +2442,7 @@ export function DrawingCanvas({
 
             {/* Gizmo de pose directe du calque actif : affiché uniquement avec l'outil Sélection en mode Animer */}
             {isAdvancedTimelineMode &&
+              !isMorphRedrawMode &&
               !isPlayingPreview &&
               tool === 'select' &&
               advSelectMode === 'layer' &&
@@ -2071,18 +2450,27 @@ export function DrawingCanvas({
               activeLayer.visible &&
               !activeLayer.locked &&
               advancedLayerPoses?.[activeLayer.id] &&
-              onLayerPoseChange && (
-                <DrawingCanvasLayerAnimGizmo
-                  layerId={activeLayer.id}
-                  bounds={computeLayerBoundsInViewBox(paths, activeLayer.id, layers)}
-                  pose={advancedLayerPoses[activeLayer.id]}
-                  showAnimPivot={effectiveShowAnimPivot}
-                  getSVGCoordinates={getSVGCoordinates}
-                  onPoseChange={(patch, commitHistory) =>
-                    onLayerPoseChange(activeLayer.id, patch, commitHistory)
-                  }
-                />
-              )}
+              onLayerPoseChange && (() => {
+                const activePose = advancedLayerPoses[activeLayer.id];
+                const gizmoSourcePaths =
+                  activePose.morphedPaths && activePose.morphedPaths.length > 0
+                    ? activePose.morphedPaths.map((p) =>
+                        p.layerId ? p : { ...p, layerId: activeLayer.id }
+                      )
+                    : paths;
+                return (
+                  <DrawingCanvasLayerAnimGizmo
+                    layerId={activeLayer.id}
+                    bounds={computeLayerBoundsInViewBox(gizmoSourcePaths, activeLayer.id, layers)}
+                    pose={activePose}
+                    showAnimPivot={effectiveShowAnimPivot}
+                    getSVGCoordinates={getSVGCoordinates}
+                    onPoseChange={(patch, commitHistory) =>
+                      onLayerPoseChange(activeLayer.id, patch, commitHistory)
+                    }
+                  />
+                );
+              })()}
 
             {/* Tracé Freehand / Pencil en cours */}
             {isDrawing && tool === 'pencil' && currentPoints.length > 0 && (
@@ -2209,7 +2597,7 @@ export function DrawingCanvas({
             {tool === 'select' &&
               selectedBounds &&
               selectedPathIds.length > 0 &&
-              (!isAdvancedTimelineMode || advSelectMode === 'paths') && (() => {
+              (!isAdvancedTimelineMode || advSelectMode === 'paths' || isMorphRedrawMode) && (() => {
                 const selPose = isAdvancedTimelineMode ? getActiveLayerPose(activeLayerId) : undefined;
                 const mapSelPt = (pt: VectorPoint) =>
                   selPose ? transformPointByPose(pt, selPose) : pt;
@@ -2239,7 +2627,7 @@ export function DrawingCanvas({
                 return (
                   <g className="select-none">
                     {selectedPathIds.length > 1 &&
-                      paths
+                      activeEditablePathsList
                         .filter((p) => selectedPathIds.includes(p.id))
                         .map((p) => {
                           const pPose = isAdvancedTimelineMode ? getActiveLayerPose(p.layerId || fallbackLayerId) : undefined;
@@ -2300,7 +2688,11 @@ export function DrawingCanvas({
                               (e.target as Element).setPointerCapture?.(e.pointerId);
                             } catch (_) {}
                             const initMap = new Map<string, VectorPath>();
-                            for (const item of pathsRef.current) {
+                            const initSource =
+                              isAdvancedTimelineMode && isMorphRedrawMode
+                                ? getActiveMorphEditablePaths(activeLayerId)
+                                : pathsRef.current;
+                            for (const item of initSource) {
                               if (selectedPathIds.includes(item.id)) {
                                 initMap.set(item.id, JSON.parse(JSON.stringify(item)));
                               }
@@ -2412,6 +2804,9 @@ export function DrawingCanvas({
             showHotspotTool={Boolean(isCursorMode || referenceGuide || initialHotspot)}
             onSelectTool={(nextTool) => {
               setTool(nextTool);
+              if (nextTool === 'select' && isMorphRedrawMode) {
+                setAdvSelectMode('paths');
+              }
               if (nextTool !== 'select') {
                 setSelectedPathIds([]);
               }
@@ -2462,6 +2857,17 @@ export function DrawingCanvas({
                 onDeleteActiveKeyframe={() => onDeleteActiveLayerKeyframe?.(activeLayer.id)}
                 onResetPose={() => onResetLayerPose?.(activeLayer.id)}
                 onBakePoseToPaths={() => handleBakeLayerPoseToPaths(activeLayer.id)}
+                isMorphRedrawMode={isMorphRedrawMode}
+                onToggleMorphRedrawMode={
+                  onToggleMorphRedrawMode
+                    ? () => onToggleMorphRedrawMode(!isMorphRedrawMode)
+                    : undefined
+                }
+                onClearMorphKeyframe={
+                  onCommitLayerMorphPaths
+                    ? () => commitMorphPathsDirect(undefined, activeLayer.id)
+                    : undefined
+                }
               />
             )}
 
