@@ -11,6 +11,7 @@ import {
   boxesOverlapForTraverse,
   computeMappedRangeProgress,
   createInitialDrivenAnimationRuntime,
+  normalizeCollisionZoneSpec,
   normalizeTraverseRangePct,
   resolveFrameIndexFromProgress,
   resolveTraverseSliceAxis,
@@ -866,15 +867,32 @@ describe('Driven Animation (Kitty / Draco)', () => {
     });
 
     it('slices dual collider percentage sub-zones accurately and drives collision_traverse exclusively across those zones', () => {
-      expect(normalizeTraverseRangePct(-10, 150)).toEqual({
+      expect(normalizeTraverseRangePct()).toEqual({
         startPct: 0,
         endPct: 100,
         isCustom: false,
+      });
+      expect(normalizeTraverseRangePct(-10, 150)).toEqual({
+        startPct: -10,
+        endPct: 150,
+        isCustom: true,
       });
       expect(normalizeTraverseRangePct(20, 65)).toEqual({
         startPct: 20,
         endPct: 65,
         isCustom: true,
+      });
+      expect(normalizeCollisionZoneSpec(-20, 120, 50)).toEqual({
+        startPct: -20,
+        endPct: 120,
+        crossOffsetPct: 50,
+        isCustom: true,
+      });
+      expect(sliceTraverseColliderBox({ x: 100, y: 200, width: 100, height: 80 }, 110, 160, 'left_to_right', -50)).toEqual({
+        x: 210,
+        y: 160,
+        width: 50,
+        height: 80,
       });
 
       const baseBox = { x: 100, y: 200, width: 100, height: 80 };
@@ -974,6 +992,137 @@ describe('Driven Animation (Kitty / Draco)', () => {
         canvasBounds: { width: 800, height: 600 },
       });
       expect(tEndSubzone.updatedTransforms.orange?.runtimeAnimFrameIndex).toBe(4);
+    });
+
+    it('detects trigger_only sensor targets even when standing on a solid floor, subject precedes target, or targetType was stale mouse', () => {
+      resetMatterPhysicsRuntime();
+      const floor = makeEntity('floor-solid', {
+        position: { x: 0, y: 300 },
+        size: { width: 800, height: 100 },
+        colliderType: 'box',
+        behaviors: [
+          {
+            id: 'phys-floor',
+            type: 'physics',
+            enabled: true,
+            isStatic: true,
+            gravity: 1,
+            bounce: 0,
+            friction: 0.5,
+            mass: 1,
+          },
+        ],
+      });
+      const triggerSensor = makeEntity('z-sensor', {
+        position: { x: 260, y: 242 },
+        size: { width: 80, height: 80 },
+        colliderMode: 'trigger_only',
+        colliderType: 'box',
+      });
+      // Subject ID 'a-subject' precedes 'floor-solid' & 'z-sensor'; also tests stale targetType: 'mouse'
+      const subject = makeEntity('a-subject', {
+        position: { x: 120, y: 242 },
+        size: { width: 80, height: 80 },
+        colliderType: 'box',
+        states: {
+          'state-default': {
+            id: 'state-default',
+            name: 'Subject',
+            color: '#22c55e',
+            scale: 1,
+            rotation: 0,
+            frames: makeFrames(4),
+          },
+        },
+        behaviors: [
+          makeDrivenConfig({
+            sourceType: 'collision_step',
+            progressionMode: 'irreversible',
+            targetType: 'mouse' as any,
+            collisionIgnoreSensors: false,
+            collisionCooldownSec: 0,
+          }),
+        ],
+      });
+
+      // Step 1: touching solid floor only (counts 1 floor contact -> frame 1)
+      const stepOnFloor = stepMatterPhysics({
+        entities: { 'a-subject': subject, 'floor-solid': floor, 'z-sensor': triggerSensor },
+        deltaTime: 0.016,
+        canvasBounds: { width: 800, height: 600 },
+      });
+      expect(stepOnFloor.updatedTransforms['a-subject']?.runtimeAnimFrameIndex).toBe(1);
+
+      // Step 2: moved into trigger_only sensor while STILL touching floor -> hasNewTargetEntry triggers +1 frame -> frame 2!
+      const stepInSensor = stepMatterPhysics({
+        entities: {
+          'a-subject': { ...subject, position: { x: 240, y: 242 } },
+          'floor-solid': floor,
+          'z-sensor': triggerSensor,
+        },
+        deltaTime: 0.016,
+        canvasBounds: { width: 800, height: 600 },
+      });
+      expect(stepInSensor.updatedTransforms['a-subject']?.runtimeAnimFrameIndex).toBe(2);
+    });
+
+    it('supports out-of-collider offset collision zones across collision_step as well as collision_traverse', () => {
+      resetMatterPhysicsRuntime();
+      const target = makeEntity('target-zone', {
+        position: { x: 350, y: 120 },
+        size: { width: 80, height: 80 },
+        colliderMode: 'trigger_only',
+        colliderType: 'box',
+      });
+      // Subject at x=100, width=80 -> collider [110..170]
+      // Custom offset zone: 150..250% along X ([200..260]) and -100% cross Y -> outside subject collider!
+      const subject = makeEntity('subject-zone', {
+        position: { x: 100, y: 180 },
+        size: { width: 80, height: 80 },
+        colliderType: 'box',
+        states: {
+          'state-default': {
+            id: 'state-default',
+            name: 'Subject',
+            color: '#22c55e',
+            scale: 1,
+            rotation: 0,
+            frames: makeFrames(4),
+          },
+        },
+        behaviors: [
+          makeDrivenConfig({
+            sourceType: 'collision_step',
+            progressionMode: 'irreversible',
+            targetType: 'entity',
+            targetEntityId: 'target-zone',
+            traverseAxis: 'left_to_right',
+            traverseSelfStartPct: 150,
+            traverseSelfEndPct: 250,
+            traverseSelfCrossOffsetPct: -100,
+            collisionCooldownSec: 0,
+          }),
+        ],
+      });
+
+      // Far from target
+      const farRes = stepMatterPhysics({
+        entities: { 'subject-zone': subject, 'target-zone': target },
+        deltaTime: 0.016,
+        canvasBounds: { width: 800, height: 600 },
+      });
+      expect(farRes.updatedTransforms['subject-zone']?.runtimeAnimFrameIndex).toBe(0);
+
+      // Subject moved so its offset out-of-collider zone overlaps target at (350, 120), while full colliders do NOT touch!
+      const offsetHitRes = stepMatterPhysics({
+        entities: {
+          'subject-zone': { ...subject, position: { x: 250, y: 180 } },
+          'target-zone': target,
+        },
+        deltaTime: 0.016,
+        canvasBounds: { width: 800, height: 600 },
+      });
+      expect(offsetHitRes.updatedTransforms['subject-zone']?.runtimeAnimFrameIndex).toBe(1);
     });
   });
 });

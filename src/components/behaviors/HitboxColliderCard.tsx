@@ -198,6 +198,14 @@ export function HitboxColliderCard({
                 </button>
               ))}
             </div>
+            {colliderMode === 'trigger_only' &&
+              (entity.behaviors || []).some(
+                (beh) => beh.type === 'physics' && beh.enabled !== false && beh.isStatic !== true
+              ) && (
+                <div className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 leading-snug">
+                  Cet objet a la Physique dynamique : en mode <b>Capteur</b>, il traverse aussi le sol (gravité active). Activez <b>Statique</b> ou retirez la gravité s&apos;il doit rester en place.
+                </div>
+              )}
           </div>
 
           {/* Délégation souris / Drag parent-enfant */}

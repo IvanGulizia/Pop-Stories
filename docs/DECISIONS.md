@@ -150,3 +150,9 @@
   - **Slot explicite « Retour à la normale » (`pullReturnStateId` & `worldPinReturnStateId`)** : Séparer explicitement l'état de retour après traction douce sans rupture de `snappedStateId` / `idleStateId`, tout en coordonnant `matterPhysicsEngine` pour empêcher Marionnette/Locomotion d'écraser cet état tant que le cycle n'a pas réinitialisé la prise.
   - **Maillage composants ↔ RuleBook (`ruleLinkHelpers.ts`, `RuleBook.tsx`)** : Étendre `doesRuleMatchEntityAndTrigger` pour associer aux entités les règles globales (`keyboard`, `timer`, `variable`) qui les ciblent par leurs actions, et ouvrir l'assistant à l'étape pertinente selon que le paramètre clé/variable est déjà renseigné ou non.
 
+## ADR-021 : Évaluation Multi-Passes des Collisions `trigger_only`, Zones Décalées 2D & Morphing `curve_length`
+- **Date :** 2026-12-01
+- **Décisions :**
+  - **Évaluation en 3 passes dans `stepMatterPhysics`** : Isoler les animations pilotées (`driven_animation`) et les timelines avancées en Pass 2 après la mise à jour complète de `snapLiveEntities` et `resolvedTransforms` pour toutes les entités, et avant Pass 3 (`resolveLocomotionAndPuppetState`) afin d'éliminer toute dépendance à l'ordre d'itération tout en conservant la priorité de `triggerStateOnCompleteId`.
+  - **Zones de détection libres (`CollisionZoneSpec`) sur les 4 modes collision** : Unifier `startPct/endPct` (`-400..500%`) et `crossOffsetPct` (`-400..400%`) via `normalizeCollisionZoneSpec` et `sliceTraverseColliderBox`, pilotés directement sur la scène par trois poignées (Début, Fin, Centre 2D) sur l'ensemble des sources collision.
+  - **Morphing par angles déroulés & longueur d'arc (`morphInterpolationMode: 'curve_length'`)** : Compléter l'interpolation linéaire par un solveur géométrique préservant courbure et longueur totale le long du trait (et fermeture de boucle périodique C1 sur contours fermés) sans nécessiter de simulation physique intra-trait lourde.

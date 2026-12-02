@@ -1883,13 +1883,29 @@ export function DrawingCanvas({
             else updatePathsWithHistory(updated);
           }
         } else {
-          // Si on clique sur une forme et qu'aucune cavité séparée n'est trouvée, colorer directement la forme
-          const closedD = p.d.trim().endsWith('Z') ? p.d : `${p.d} Z`;
-          const updated = currentPaths.map((item) =>
-            item.id === p.id ? { ...item, fill: activeColor, fillColorId: activeColorId, d: closedD } : item
-          );
-          if (isMorphClick) commitMorphPathsDirect(updated, activeLayerId);
-          else updatePathsWithHistory(updated);
+          // Si on clique sur une forme déjà fermée et qu'aucune cavité séparée n'est trouvée, colorer directement la forme
+          const isAlreadyClosed =
+            Boolean(p.rect) ||
+            Boolean(p.circle) ||
+            p.type === 'fill_bucket' ||
+            p.d.trim().endsWith('Z') ||
+            (Array.isArray(p.points) &&
+              p.points.length >= 3 &&
+              Math.hypot(
+                p.points[0].x - p.points[p.points.length - 1].x,
+                p.points[0].y - p.points[p.points.length - 1].y
+              ) <= 6);
+          if (isAlreadyClosed) {
+            const closedD =
+              p.rect || p.circle || p.d.trim().endsWith('Z') ? p.d : `${p.d} Z`;
+            const updated = currentPaths.map((item) =>
+              item.id === p.id
+                ? { ...item, fill: activeColor, fillColorId: activeColorId, d: closedD }
+                : item
+            );
+            if (isMorphClick) commitMorphPathsDirect(updated, activeLayerId);
+            else updatePathsWithHistory(updated);
+          }
         }
       }
       return;

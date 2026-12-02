@@ -51,6 +51,7 @@ export interface EvaluatedLayerPose {
   activeKeyframeId?: string;
   morphedPaths?: VectorPath[];
   hasMorphKeyframe?: boolean;
+  morphInterpolationMode?: 'linear' | 'curve_length';
 }
 
 export interface AdvancedTimelineRuntimeState {
@@ -103,6 +104,9 @@ export function createDefaultLayerKeyframe(
             circle: p.circle ? { ...p.circle } : undefined,
           })),
         }
+      : {}),
+    ...(overrides.morphInterpolationMode
+      ? { morphInterpolationMode: overrides.morphInterpolationMode }
       : {}),
   };
 }
@@ -511,6 +515,7 @@ export function evaluateLayerTrackAtTime(params: {
     activeKeyframeId: exactKf?.id,
     ...(trackHasMorph ? { morphedPaths: resolveKfMorphPaths(kf) } : {}),
     hasMorphKeyframe: Boolean(exactKf?.morphPaths && exactKf.morphPaths.length > 0),
+    morphInterpolationMode: exactKf?.morphInterpolationMode || kf.morphInterpolationMode || 'linear',
   });
 
   if (kfs.length === 1 || timeSec <= kfs[0].timeSec) {
@@ -586,10 +591,12 @@ export function evaluateLayerTrackAtTime(params: {
   }
 
   let morphedPaths: VectorPath[] | undefined;
+  const activeMorphMode = kfB.morphInterpolationMode || kfA.morphInterpolationMode || 'linear';
   if (trackHasMorph) {
     const morphA = resolveKfMorphPaths(kfA);
     const morphB = resolveKfMorphPaths(kfB);
-    morphedPaths = morphA === morphB ? morphA : interpolateMorphPaths(morphA, morphB, t);
+    morphedPaths =
+      morphA === morphB ? morphA : interpolateMorphPaths(morphA, morphB, t, activeMorphMode);
   }
 
   return {
@@ -613,6 +620,7 @@ export function evaluateLayerTrackAtTime(params: {
     activeKeyframeId: exactKf?.id,
     ...(morphedPaths ? { morphedPaths } : {}),
     hasMorphKeyframe: Boolean(exactKf?.morphPaths && exactKf.morphPaths.length > 0),
+    morphInterpolationMode: activeMorphMode,
   };
 }
 

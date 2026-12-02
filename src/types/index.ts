@@ -826,10 +826,12 @@ export interface DrivenAnimationBehaviorConfig extends BaseBehaviorConfig {
   collisionHoldRatePerSec?: number;
   collisionIgnoreSensors?: boolean;
   traverseAxis?: DrivenAnimationTraverseAxis;
-  traverseSelfStartPct?: number;   // 0..100, défaut 0 (bord début zone sujet)
-  traverseSelfEndPct?: number;     // 0..100, défaut 100 (bord fin zone sujet)
-  traverseTargetStartPct?: number; // 0..100, défaut 0 (bord début zone cible)
-  traverseTargetEndPct?: number;   // 0..100, défaut 100 (bord fin zone cible)
+  traverseSelfStartPct?: number;       // -400..500, défaut 0 (bord début zone sujet, <0 ou >100 = hors collider)
+  traverseSelfEndPct?: number;         // -399..500, défaut 100 (bord fin zone sujet)
+  traverseSelfCrossOffsetPct?: number; // -400..400, défaut 0 (décalage perpendiculaire %)
+  traverseTargetStartPct?: number;     // -400..500, défaut 0 (bord début zone cible)
+  traverseTargetEndPct?: number;       // -399..500, défaut 100 (bord fin zone cible)
+  traverseTargetCrossOffsetPct?: number; // -400..400, défaut 0 (décalage perpendiculaire % cible)
   collisionTravelDistancePx?: number;
   syncColliderToFrame?: boolean;
   variableName?: string;
@@ -893,6 +895,7 @@ export interface LayerKeyframe {
   fillColor?: string;
   strokeWidthScale?: number;
   morphPaths?: VectorPath[];
+  morphInterpolationMode?: 'linear' | 'curve_length';
 }
 
 export interface LayerKeyframeTrack {

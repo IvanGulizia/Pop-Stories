@@ -42,7 +42,7 @@ import { resolveEffectiveParentOffset } from '../store/parentingHelpers';
 import { computeRelativeParticleOrigin } from '../utils/particleSystem';
 import { getSnapAnchorWorldPoint, matchesSnapFilter } from '../utils/physics/snapSolver';
 import {
-  normalizeTraverseRangePct,
+  normalizeCollisionZoneSpec,
   resolveTraverseSliceAxis,
   sliceTraverseColliderBox,
 } from '../utils/physics/drivenAnimationSolver';
@@ -2579,10 +2579,17 @@ export function SceneGizmoOverlay({ mousePosRef }: SceneGizmoOverlayProps) {
           const center = getEntityCenter(entity);
           const rtLink = runtimeDebug?.drivenAnimLinks?.[entity.id];
 
+          const tgtTypeNorm =
+            driven.targetType === 'type'
+              ? 'nearest_type'
+              : driven.targetType === 'tag'
+              ? 'nearest_tag'
+              : driven.targetType;
+
           let resolvedTargetEnt: Entity | null = null;
-          if (driven.targetType === 'entity' && driven.targetEntityId && entities[driven.targetEntityId]) {
+          if (tgtTypeNorm === 'entity' && driven.targetEntityId && entities[driven.targetEntityId]) {
             resolvedTargetEnt = entities[driven.targetEntityId];
-          } else if (driven.targetType === 'nearest_type' && driven.targetEntityType) {
+          } else if (tgtTypeNorm === 'nearest_type' && driven.targetEntityType) {
             let bestDist = Infinity;
             for (const cand of allEntities) {
               if (cand.id === entity.id || cand.type !== driven.targetEntityType) continue;
@@ -2593,13 +2600,15 @@ export function SceneGizmoOverlay({ mousePosRef }: SceneGizmoOverlayProps) {
                 resolvedTargetEnt = cand;
               }
             }
-          } else if (driven.targetType === 'nearest_tag' && driven.targetTag) {
+          } else if (tgtTypeNorm === 'nearest_tag' && driven.targetTag) {
             const cleanTag = driven.targetTag.trim().replace(/^#/, '').toLowerCase();
             if (cleanTag) {
               let bestDist = Infinity;
               for (const cand of allEntities) {
                 if (cand.id === entity.id) continue;
-                const hasTag = (cand.tags || []).some((t) => t.trim().toLowerCase() === cleanTag);
+                const hasTag = (cand.tags || []).some(
+                  (t) => t.trim().replace(/^#/, '').toLowerCase() === cleanTag
+                );
                 if (!hasTag) continue;
                 const cc = getEntityCenter(cand);
                 const d = Math.hypot(cc.x - center.x, cc.y - center.y);
@@ -2618,28 +2627,58 @@ export function SceneGizmoOverlay({ mousePosRef }: SceneGizmoOverlayProps) {
             targetPt = liveMousePos;
           }
 
+          const isCollisionSource =
+            driven.sourceType === 'collision_traverse' ||
+            driven.sourceType === 'collision_step' ||
+            driven.sourceType === 'collision_hold' ||
+            driven.sourceType === 'collision_travel';
           const isTraverse = driven.sourceType === 'collision_traverse';
-          const bSelf = isTraverse ? getEntityWorldColliderBounds(entity) : null;
-          const bTarget = isTraverse && resolvedTargetEnt ? getEntityWorldColliderBounds(resolvedTargetEnt) : null;
-          const sliceAxis =
-            isTraverse && bSelf
-              ? resolveTraverseSliceAxis(driven.traverseAxis || 'auto', bSelf, bTarget || bSelf)
-              : 'left_to_right';
-          const selfRange = normalizeTraverseRangePct(
+          const selfZone = normalizeCollisionZoneSpec(
             driven.traverseSelfStartPct,
-            driven.traverseSelfEndPct
+            driven.traverseSelfEndPct,
+            driven.traverseSelfCrossOffsetPct
           );
-          const targetRange = normalizeTraverseRangePct(
+          const targetZone = normalizeCollisionZoneSpec(
             driven.traverseTargetStartPct,
-            driven.traverseTargetEndPct
+            driven.traverseTargetEndPct,
+            driven.traverseTargetCrossOffsetPct
           );
+          const showZones =
+            isCollisionSource &&
+            (isTraverse ||
+              selfZone.isCustom ||
+              targetZone.isCustom ||
+              selectedEntityId === entity.id);
+          const bSelf = showZones ? getEntityWorldColliderBounds(entity) : null;
+          const bTarget =
+            showZones && resolvedTargetEnt ? getEntityWorldColliderBounds(resolvedTargetEnt) : null;
+          const sliceAxis =
+            showZones && bSelf
+              ? resolveTraverseSliceAxis(
+                  driven.traverseAxis || (isTraverse ? 'auto' : 'left_to_right'),
+                  bSelf,
+                  bTarget || bSelf
+                )
+              : 'left_to_right';
           const selfSlice =
-            bSelf && isTraverse
-              ? sliceTraverseColliderBox(bSelf, selfRange.startPct, selfRange.endPct, sliceAxis)
+            bSelf && showZones
+              ? sliceTraverseColliderBox(
+                  bSelf,
+                  selfZone.startPct,
+                  selfZone.endPct,
+                  sliceAxis,
+                  selfZone.crossOffsetPct
+                )
               : null;
           const targetSlice =
-            bTarget && isTraverse
-              ? sliceTraverseColliderBox(bTarget, targetRange.startPct, targetRange.endPct, sliceAxis)
+            bTarget && showZones
+              ? sliceTraverseColliderBox(
+                  bTarget,
+                  targetZone.startPct,
+                  targetZone.endPct,
+                  sliceAxis,
+                  targetZone.crossOffsetPct
+                )
               : null;
 
           const frameCount = currentState?.frames?.length ?? 0;
@@ -2660,16 +2699,27 @@ export function SceneGizmoOverlay({ mousePosRef }: SceneGizmoOverlayProps) {
           const renderTraverseSliceZone = (
             fullBox: { x: number; y: number; width: number; height: number },
             sliceBox: { x: number; y: number; width: number; height: number },
-            range: { startPct: number; endPct: number; isCustom: boolean },
+            zone: { startPct: number; endPct: number; crossOffsetPct: number; isCustom: boolean },
             strokeColor: string,
             edgeColor: string,
             fillRgba: string,
             labelPrefix: string
           ) => {
             const isVerticalSlice = sliceAxis === 'top_to_bottom' || sliceAxis === 'bottom_to_top';
+            const fullCx = fullBox.x + fullBox.width / 2;
+            const fullCy = fullBox.y + fullBox.height / 2;
+            const sliceCx = sliceBox.x + sliceBox.width / 2;
+            const sliceCy = sliceBox.y + sliceBox.height / 2;
+            const isShifted = Math.hypot(sliceCx - fullCx, sliceCy - fullCy) > 3;
+            const zoneLabel = `${labelPrefix} ${zone.startPct}–${zone.endPct}%${
+              zone.crossOffsetPct !== 0
+                ? ` ${zone.crossOffsetPct > 0 ? '+' : ''}${zone.crossOffsetPct}%`
+                : ''
+            }`;
+            const labelW = Math.max(72, zoneLabel.length * 4.8 + 10);
             return (
               <g>
-                {range.isCustom && (
+                {zone.isCustom && (
                   <rect
                     x={fullBox.x}
                     y={fullBox.y}
@@ -2679,7 +2729,19 @@ export function SceneGizmoOverlay({ mousePosRef }: SceneGizmoOverlayProps) {
                     stroke={strokeColor}
                     strokeWidth="1"
                     strokeDasharray="3 3"
-                    strokeOpacity={0.45}
+                    strokeOpacity={0.5}
+                  />
+                )}
+                {zone.isCustom && isShifted && (
+                  <line
+                    x1={fullCx}
+                    y1={fullCy}
+                    x2={sliceCx}
+                    y2={sliceCy}
+                    stroke={strokeColor}
+                    strokeWidth="1.2"
+                    strokeDasharray="3 2"
+                    strokeOpacity={0.65}
                   />
                 )}
                 <rect
@@ -2731,12 +2793,20 @@ export function SceneGizmoOverlay({ mousePosRef }: SceneGizmoOverlayProps) {
                     />
                   </>
                 )}
-                {(range.isCustom || selectedEntityId === entity.id) && (
-                  <g transform={`translate(${fullBox.x + fullBox.width / 2}, ${fullBox.y + fullBox.height + 12})`}>
+                <circle
+                  cx={sliceCx}
+                  cy={sliceCy}
+                  r={2.5}
+                  fill="#ffffff"
+                  stroke={edgeColor}
+                  strokeWidth="1.5"
+                />
+                {(zone.isCustom || selectedEntityId === entity.id) && (
+                  <g transform={`translate(${sliceCx}, ${sliceBox.y + sliceBox.height + 12})`}>
                     <rect
-                      x={-36}
+                      x={-labelW / 2}
                       y={-8}
-                      width={72}
+                      width={labelW}
                       height={11}
                       rx={3}
                       fill={edgeColor}
@@ -2751,7 +2821,7 @@ export function SceneGizmoOverlay({ mousePosRef }: SceneGizmoOverlayProps) {
                       fontFamily="monospace"
                       fontWeight="700"
                     >
-                      {`${labelPrefix} ${range.startPct}–${range.endPct}%`}
+                      {zoneLabel}
                     </text>
                   </g>
                 )}
@@ -2766,7 +2836,7 @@ export function SceneGizmoOverlay({ mousePosRef }: SceneGizmoOverlayProps) {
                 renderTraverseSliceZone(
                   bSelf,
                   selfSlice,
-                  selfRange,
+                  selfZone,
                   '#10b981',
                   '#047857',
                   'rgba(16, 185, 129, 0.14)',
@@ -2777,7 +2847,7 @@ export function SceneGizmoOverlay({ mousePosRef }: SceneGizmoOverlayProps) {
                 renderTraverseSliceZone(
                   bTarget,
                   targetSlice,
-                  targetRange,
+                  targetZone,
                   '#f59e0b',
                   '#b45309',
                   'rgba(245, 158, 11, 0.14)',

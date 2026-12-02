@@ -9,10 +9,12 @@ import {
 } from './vectorDrawing';
 
 export const DEFAULT_MORPH_SAMPLE_COUNT = 48;
+export type MorphInterpolationMode = 'linear' | 'curve_length';
 
 interface NormalizedSubpath {
   points: VectorPoint[];
   isClosed: boolean;
+  isFillOnly: boolean;
   centroid: VectorPoint;
   length: number;
 }
@@ -25,6 +27,7 @@ interface PreparedMorphPair {
   dstPts: VectorPoint[];
   isClosed: boolean;
   preferPolyline: boolean;
+  preserveFillType: boolean;
   centroid: VectorPoint;
 }
 
@@ -287,9 +290,14 @@ function computeSubpathMeta(path: VectorPath, sampleCount: number): NormalizedSu
       len += Math.hypot(resampled[i].x - resampled[i - 1].x, resampled[i].y - resampled[i - 1].y);
     }
   }
+  const hasNoStroke =
+    !path.stroke || path.stroke === 'none' || path.stroke === 'transparent' || (path.strokeWidth ?? 0) <= 0;
+  const hasFill = Boolean(path.fill && path.fill !== 'none' && path.fill !== 'transparent');
+  const isFillOnly = path.type === 'fill_bucket' || (hasNoStroke && hasFill);
   return {
     points: resampled,
     isClosed: flat.isClosed,
+    isFillOnly,
     centroid: {
       x: sx / resampled.length,
       y: sy / resampled.length,
@@ -391,8 +399,9 @@ function buildPreparedMorphPairs(
         const distSq =
           (mA.centroid.x - mB.centroid.x) ** 2 + (mA.centroid.y - mB.centroid.y) ** 2;
         const closedPenalty = mA.isClosed !== mB.isClosed ? 2500 : 0;
+        const rolePenalty = mA.isFillOnly !== mB.isFillOnly ? 10000 : 0;
         const orderPenalty = Math.abs(idxA - idxB) * 25;
-        candidates.push({ idxA, idxB, cost: distSq + closedPenalty + orderPenalty });
+        candidates.push({ idxA, idxB, cost: distSq + closedPenalty + rolePenalty + orderPenalty });
       }
     }
     candidates.sort((c1, c2) => c1.cost - c2.cost);
@@ -422,6 +431,8 @@ function buildPreparedMorphPairs(
     const preferPolyline =
       (itemA.path.type === 'polyline' || itemA.path.type === 'straight') &&
       (itemB.path.type === 'polyline' || itemB.path.type === 'straight');
+    const preserveFillType =
+      itemA.path.type === 'fill_bucket' && itemB.path.type === 'fill_bucket';
 
     result.push({
       kind: 'pair',
@@ -431,6 +442,7 @@ function buildPreparedMorphPairs(
       dstPts: alignedDst,
       isClosed,
       preferPolyline,
+      preserveFillType,
       centroid: itemA.meta.centroid,
     });
   }
@@ -445,6 +457,7 @@ function buildPreparedMorphPairs(
       dstPts: itemA.meta.points.map(() => ({ ...itemA.meta.centroid })),
       isClosed: itemA.meta.isClosed,
       preferPolyline: itemA.path.type === 'polyline' || itemA.path.type === 'straight',
+      preserveFillType: itemA.path.type === 'fill_bucket',
       centroid: itemA.meta.centroid,
     });
   });
@@ -458,6 +471,7 @@ function buildPreparedMorphPairs(
       dstPts: itemB.meta.points,
       isClosed: itemB.meta.isClosed,
       preferPolyline: itemB.path.type === 'polyline' || itemB.path.type === 'straight',
+      preserveFillType: itemB.path.type === 'fill_bucket',
       centroid: itemB.meta.centroid,
     });
   });
@@ -479,6 +493,165 @@ function getCachedMorphPairs(pathsA: VectorPath[], pathsB: VectorPath[]): Prepar
   return built;
 }
 
+function computeCurveAnglesAndLengths(
+  pts: VectorPoint[],
+  isClosed: boolean
+): { angles: number[]; segLens: number[]; totalLen: number; centroid: VectorPoint } {
+  const n = pts.length;
+  const segCount = isClosed ? n : Math.max(0, n - 1);
+  const angles: number[] = new Array(segCount);
+  const segLens: number[] = new Array(segCount);
+  let totalLen = 0;
+  let sx = 0;
+  let sy = 0;
+  for (let i = 0; i < n; i++) {
+    sx += pts[i].x;
+    sy += pts[i].y;
+  }
+  const centroid = {
+    x: n > 0 ? sx / n : 100,
+    y: n > 0 ? sy / n : 100,
+  };
+
+  let prevAngle = 0;
+  for (let i = 0; i < segCount; i++) {
+    const p0 = pts[i];
+    const p1 = pts[(i + 1) % n];
+    const dx = p1.x - p0.x;
+    const dy = p1.y - p0.y;
+    const len = Math.hypot(dx, dy);
+    segLens[i] = len;
+    totalLen += len;
+    let rawAngle = len > 1e-5 ? Math.atan2(dy, dx) : prevAngle;
+    if (i > 0) {
+      while (rawAngle - prevAngle > Math.PI) rawAngle -= Math.PI * 2;
+      while (rawAngle - prevAngle < -Math.PI) rawAngle += Math.PI * 2;
+    }
+    angles[i] = rawAngle;
+    prevAngle = rawAngle;
+  }
+  return { angles, segLens, totalLen, centroid };
+}
+
+function interpolateCurveLengthPoints(
+  srcPts: VectorPoint[],
+  dstPts: VectorPoint[],
+  t: number,
+  isClosed: boolean
+): VectorPoint[] {
+  const n = srcPts.length;
+  if (n < 2 || dstPts.length !== n) {
+    return srcPts.map((a, i) => {
+      const b = dstPts[i] || a;
+      return {
+        x: Math.round((a.x + (b.x - a.x) * t) * 100) / 100,
+        y: Math.round((a.y + (b.y - a.y) * t) * 100) / 100,
+      };
+    });
+  }
+
+  const metaA = computeCurveAnglesAndLengths(srcPts, isClosed);
+  const metaB = computeCurveAnglesAndLengths(dstPts, isClosed);
+
+  if (metaA.totalLen < 0.5 || metaB.totalLen < 0.5) {
+    return srcPts.map((a, i) => {
+      const b = dstPts[i] || a;
+      return {
+        x: Math.round((a.x + (b.x - a.x) * t) * 100) / 100,
+        y: Math.round((a.y + (b.y - a.y) * t) * 100) / 100,
+      };
+    });
+  }
+
+  // Aligner globalement les branches angulaires moyennes à 2π près
+  const segCount = metaA.angles.length;
+  let sumDiff = 0;
+  for (let i = 0; i < segCount; i++) {
+    sumDiff += metaB.angles[i] - metaA.angles[i];
+  }
+  const meanDiff = segCount > 0 ? sumDiff / segCount : 0;
+  const branchShift = Math.round(meanDiff / (Math.PI * 2)) * Math.PI * 2;
+
+  const reconstructed: VectorPoint[] = [{ x: 0, y: 0 }];
+  let curX = 0;
+  let curY = 0;
+
+  for (let i = 0; i < segCount; i++) {
+    const aA = metaA.angles[i];
+    const aB = metaB.angles[i] - branchShift;
+    const angleT = aA + (aB - aA) * t;
+    const lenT = metaA.segLens[i] + (metaB.segLens[i] - metaA.segLens[i]) * t;
+    curX += Math.cos(angleT) * lenT;
+    curY += Math.sin(angleT) * lenT;
+    reconstructed.push({ x: curX, y: curY });
+  }
+
+  if (isClosed) {
+    const endPt = reconstructed[reconstructed.length - 1];
+    const errX = endPt.x - reconstructed[0].x;
+    const errY = endPt.y - reconstructed[0].y;
+    const closedPts: VectorPoint[] = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const frac = i / segCount;
+      closedPts[i] = {
+        x: reconstructed[i].x - errX * frac,
+        y: reconstructed[i].y - errY * frac,
+      };
+    }
+    let rx = 0;
+    let ry = 0;
+    for (let i = 0; i < n; i++) {
+      rx += closedPts[i].x;
+      ry += closedPts[i].y;
+    }
+    const reconCentroidX = rx / n;
+    const reconCentroidY = ry / n;
+    const targetCx = metaA.centroid.x + (metaB.centroid.x - metaA.centroid.x) * t;
+    const targetCy = metaA.centroid.y + (metaB.centroid.y - metaA.centroid.y) * t;
+    const dx = targetCx - reconCentroidX;
+    const dy = targetCy - reconCentroidY;
+    return closedPts.map((pt) => ({
+      x: Math.round((pt.x + dx) * 100) / 100,
+      y: Math.round((pt.y + dy) * 100) / 100,
+    }));
+  }
+
+  // Open stroke: choisir un ancrage naturel (bout fixe si un bout reste quasiment immobile, sinon centroïde)
+  let rx = 0;
+  let ry = 0;
+  for (let i = 0; i < n; i++) {
+    rx += reconstructed[i].x;
+    ry += reconstructed[i].y;
+  }
+  const reconCx = rx / n;
+  const reconCy = ry / n;
+  const targetCx = metaA.centroid.x + (metaB.centroid.x - metaA.centroid.x) * t;
+  const targetCy = metaA.centroid.y + (metaB.centroid.y - metaA.centroid.y) * t;
+
+  const dStart = Math.hypot(dstPts[0].x - srcPts[0].x, dstPts[0].y - srcPts[0].y);
+  const dEnd = Math.hypot(dstPts[n - 1].x - srcPts[n - 1].x, dstPts[n - 1].y - srcPts[n - 1].y);
+
+  let anchorShiftX = targetCx - reconCx;
+  let anchorShiftY = targetCy - reconCy;
+
+  if (dStart < 4 && dEnd > 10) {
+    const pinX = srcPts[0].x + (dstPts[0].x - srcPts[0].x) * t;
+    const pinY = srcPts[0].y + (dstPts[0].y - srcPts[0].y) * t;
+    anchorShiftX = pinX - reconstructed[0].x;
+    anchorShiftY = pinY - reconstructed[0].y;
+  } else if (dEnd < 4 && dStart > 10) {
+    const pinX = srcPts[n - 1].x + (dstPts[n - 1].x - srcPts[n - 1].x) * t;
+    const pinY = srcPts[n - 1].y + (dstPts[n - 1].y - srcPts[n - 1].y) * t;
+    anchorShiftX = pinX - reconstructed[n - 1].x;
+    anchorShiftY = pinY - reconstructed[n - 1].y;
+  }
+
+  return reconstructed.slice(0, n).map((pt) => ({
+    x: Math.round((pt.x + anchorShiftX) * 100) / 100,
+    y: Math.round((pt.y + anchorShiftY) * 100) / 100,
+  }));
+}
+
 /**
  * Interpole en douceur une liste de tracés `pathsA` vers `pathsB` à `t ∈ [0, 1]`.
  * Utilise le cache de rééchantillonnage curviligne et garantit l'alignement anti-torsion.
@@ -486,7 +659,8 @@ function getCachedMorphPairs(pathsA: VectorPath[], pathsB: VectorPath[]): Prepar
 export function interpolateMorphPaths(
   pathsA: VectorPath[],
   pathsB: VectorPath[],
-  t: number
+  t: number,
+  mode: MorphInterpolationMode = 'linear'
 ): VectorPath[] {
   const safeT = Math.max(0, Math.min(1, t));
   if (safeT <= 1e-4) return pathsA;
@@ -500,24 +674,33 @@ export function interpolateMorphPaths(
     if (item.kind === 'fade_out' && safeT >= 0.99) continue;
     if (item.kind === 'fade_in' && safeT <= 0.01) continue;
 
-    const pts: VectorPoint[] = new Array(item.srcPts.length);
-    for (let i = 0; i < item.srcPts.length; i++) {
-      const a = item.srcPts[i];
-      const b = item.dstPts[i];
-      pts[i] = {
-        x: Math.round((a.x + (b.x - a.x) * safeT) * 100) / 100,
-        y: Math.round((a.y + (b.y - a.y) * safeT) * 100) / 100,
-      };
+    let pts: VectorPoint[];
+    if (mode === 'curve_length' && item.kind === 'pair') {
+      pts = interpolateCurveLengthPoints(item.srcPts, item.dstPts, safeT, item.isClosed);
+    } else {
+      pts = new Array(item.srcPts.length);
+      for (let i = 0; i < item.srcPts.length; i++) {
+        const a = item.srcPts[i];
+        const b = item.dstPts[i];
+        pts[i] = {
+          x: Math.round((a.x + (b.x - a.x) * safeT) * 100) / 100,
+          y: Math.round((a.y + (b.y - a.y) * safeT) * 100) / 100,
+        };
+      }
     }
 
     const baseSrc = item.srcPath;
     const baseDst = item.dstPath;
-    const stroke =
-      item.kind === 'fade_out'
-        ? interpolateMorphCssColor(baseSrc?.stroke, 'transparent', safeT)
-        : item.kind === 'fade_in'
-        ? interpolateMorphCssColor('transparent', baseDst?.stroke, safeT)
-        : interpolateMorphCssColor(baseSrc?.stroke, baseDst?.stroke, safeT);
+    const bothNoStroke =
+      (!baseSrc?.stroke || baseSrc.stroke === 'none' || (baseSrc.strokeWidth ?? 0) <= 0) &&
+      (!baseDst?.stroke || baseDst.stroke === 'none' || (baseDst.strokeWidth ?? 0) <= 0);
+    const stroke = bothNoStroke
+      ? 'none'
+      : item.kind === 'fade_out'
+      ? interpolateMorphCssColor(baseSrc?.stroke, 'transparent', safeT)
+      : item.kind === 'fade_in'
+      ? interpolateMorphCssColor('transparent', baseDst?.stroke, safeT)
+      : interpolateMorphCssColor(baseSrc?.stroke, baseDst?.stroke, safeT);
 
     const fill =
       item.kind === 'fade_out'
@@ -528,7 +711,7 @@ export function interpolateMorphPaths(
 
     const wA = baseSrc?.strokeWidth ?? 0;
     const wB = baseDst?.strokeWidth ?? 0;
-    const strokeWidth = Math.max(0, Math.round((wA + (wB - wA) * safeT) * 100) / 100);
+    const strokeWidth = bothNoStroke ? 0 : Math.max(0, Math.round((wA + (wB - wA) * safeT) * 100) / 100);
 
     const d =
       item.preferPolyline && pts.length === 2
@@ -542,7 +725,7 @@ export function interpolateMorphPaths(
       id: `${refPath.id}-morph-${pIdx}`,
       d,
       points: pts,
-      type: item.preferPolyline ? 'polyline' : 'freehand',
+      type: item.preserveFillType ? 'fill_bucket' : item.preferPolyline ? 'polyline' : 'freehand',
       stroke,
       strokeWidth,
       fill,

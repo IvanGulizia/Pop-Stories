@@ -1,5 +1,10 @@
 # Backlog & Suivi Technique (`TODO`)
 
+## Phase 10.52 — Correctif `trigger_only`, Zones Hors Collider & Morphing Formes Fermées / Courbe & Longueur (Complétée)
+- [x] **Correctif `driven_animation` vs Cible `trigger_only` (« Capteur »)** : Évaluation en 3 passes dans `stepMatterPhysics`, collecte de tous les candidats en contact (`touchedTargetIds` + `hasNewTargetEntry`), nettoyage `targetType: 'mouse'` et alerte dynamique dans `HitboxColliderCard`.
+- [x] **Zones décalées hors collider + Poignée 2D visuelle** : Plage `-400..500%` + décalage perpendiculaire (`crossOffsetPct`), poignée centrale 2D glissable (`Shift` 5 %, double-clic réinit.), fil de liaison et généralisation aux 4 sources de collision.
+- [x] **Morphing Formes Fermées, Pot de Peinture & Option 1 `Courbe & Longueur`** : Spline périodique C1 sur contours fermés, protection tracés ouverts sous `bucket`, appariement par rôle `fill_bucket` vs contour, et mode `morphInterpolationMode: 'curve_length'`.
+
 ## Étape Intermédiaire 5 — Animation Pilotée façon Kitty / Draco (Complétée)
 - [x] **Comportement `driven_animation` (`drivenAnimationSolver.ts`)** : 6 sources (`proximity`, `variable`, `collision_step`, `collision_hold`, `speed`, `health`), modes `reversible` vs `irreversible` (cliquet), courbes, `clamp | loop | ping_pong`, transformations visuelles (`driveVisualTransform`), sorties vers `gameVariables` et événements de fin (`triggerStateOnCompleteId`, `destroyOnComplete`).
 - [x] **Gizmos Liens Causaux (`drivenAnim`)** : Courbes source → cible, anneaux de portée et badges d'avancement dans `SceneGizmoOverlay` + réglage dans `SettingsPanel` / `gizmoHelpers`.

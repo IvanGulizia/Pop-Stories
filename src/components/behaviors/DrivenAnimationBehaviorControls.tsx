@@ -15,7 +15,10 @@ import {
 import { EditableNumericValue } from '../shared/EditableNumericValue';
 import { BehaviorSubSection } from './BehaviorSubSection';
 import { BehaviorRuleShortcutButton } from './BehaviorRuleShortcutButton';
-import { normalizeTraverseRangePct } from '../../utils/physics/drivenAnimationSolver';
+import {
+  normalizeCollisionZoneSpec,
+  normalizeTraverseRangePct,
+} from '../../utils/physics/drivenAnimationSolver';
 
 const SOURCE_OPTIONS: {
   id: DrivenAnimationSourceType;
@@ -85,6 +88,28 @@ export function DrivenAnimationBehaviorControls({
     const patch: Partial<DrivenAnimationBehaviorConfig> = { sourceType: nextSource };
     if ((nextSource === 'collision_step' || nextSource === 'collision_traverse') && !b.progressionMode) {
       patch.progressionMode = 'irreversible';
+    }
+    const nextIsCollision =
+      nextSource === 'collision_step' ||
+      nextSource === 'collision_hold' ||
+      nextSource === 'collision_traverse' ||
+      nextSource === 'collision_travel';
+    if (nextIsCollision) {
+      if (!b.targetType || b.targetType === 'mouse') {
+        patch.targetType = 'any';
+      } else if (b.targetType === 'nearest_type') {
+        patch.targetType = 'type';
+      } else if (b.targetType === 'nearest_tag') {
+        patch.targetType = 'tag';
+      }
+    } else if (nextSource === 'proximity') {
+      if (!b.targetType) {
+        patch.targetType = 'mouse';
+      } else if (b.targetType === 'type') {
+        patch.targetType = 'nearest_type';
+      } else if (b.targetType === 'tag') {
+        patch.targetType = 'nearest_tag';
+      }
     }
     update(patch);
   };
@@ -198,7 +223,11 @@ export function DrivenAnimationBehaviorControls({
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-bold text-slate-700">Cible observée</span>
               <select
-                value={b.targetType || (sourceType === 'proximity' ? 'mouse' : 'any')}
+                value={
+                  isCollisionSource && b.targetType === 'mouse'
+                    ? 'any'
+                    : b.targetType || (sourceType === 'proximity' ? 'mouse' : 'any')
+                }
                 onChange={(e) => update({ targetType: e.target.value as any })}
                 className="bg-slate-50 border border-slate-300 rounded-lg px-2 py-1 text-xs font-medium text-slate-800 max-w-[180px]"
               >
@@ -479,18 +508,21 @@ export function DrivenAnimationBehaviorControls({
         )}
 
         {sourceType === 'collision_traverse' && (() => {
-          const selfRange = normalizeTraverseRangePct(
+          const selfZone = normalizeCollisionZoneSpec(
             b.traverseSelfStartPct,
-            b.traverseSelfEndPct
+            b.traverseSelfEndPct,
+            b.traverseSelfCrossOffsetPct
           );
-          const targetRange = normalizeTraverseRangePct(
+          const targetZone = normalizeCollisionZoneSpec(
             b.traverseTargetStartPct,
-            b.traverseTargetEndPct
+            b.traverseTargetEndPct,
+            b.traverseTargetCrossOffsetPct
           );
           const isVerticalAxis =
             b.traverseAxis === 'top_to_bottom' || b.traverseAxis === 'bottom_to_top';
           const edgeStartLabel = isVerticalAxis ? 'Haut' : 'Gauche';
           const edgeEndLabel = isVerticalAxis ? 'Bas' : 'Droite';
+          const crossLabel = isVerticalAxis ? 'Décalage ↔' : 'Décalage ↕';
           return (
             <div className="pt-1.5 border-t border-slate-100 space-y-2">
               <div className="flex items-center justify-between gap-2">
@@ -516,7 +548,7 @@ export function DrivenAnimationBehaviorControls({
                     Zone Sujet ({edgeStartLabel} → {edgeEndLabel})
                   </span>
                   <span className="text-[10px] font-mono font-bold text-emerald-700 bg-white px-1.5 py-0.5 rounded border border-emerald-200">
-                    {selfRange.startPct}% → {selfRange.endPct}%
+                    {selfZone.startPct}% → {selfZone.endPct}%{selfZone.crossOffsetPct !== 0 ? ` · ${selfZone.crossOffsetPct > 0 ? '+' : ''}${selfZone.crossOffsetPct}%` : ''}
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -524,14 +556,14 @@ export function DrivenAnimationBehaviorControls({
                     <div className="flex justify-between text-[10px] text-slate-600 mb-0.5">
                       <span>Début</span>
                       <EditableNumericValue
-                        value={selfRange.startPct}
+                        value={selfZone.startPct}
                         unit="%"
                         precision={0}
                         onChange={(v) => {
-                          const s = Math.max(0, Math.min(99, Math.round(v)));
+                          const s = Math.max(-400, Math.min(selfZone.endPct - 1, Math.round(v)));
                           update({
                             traverseSelfStartPct: s,
-                            traverseSelfEndPct: Math.max(s + 1, selfRange.endPct),
+                            traverseSelfEndPct: Math.max(s + 1, selfZone.endPct),
                           });
                         }}
                         className="font-mono font-bold text-emerald-700"
@@ -539,15 +571,15 @@ export function DrivenAnimationBehaviorControls({
                     </div>
                     <input
                       type="range"
-                      min="0"
-                      max="99"
+                      min="-200"
+                      max="299"
                       step="1"
-                      value={selfRange.startPct}
+                      value={Math.max(-200, Math.min(299, selfZone.startPct))}
                       onChange={(e) => {
-                        const s = parseInt(e.target.value, 10);
+                        const s = Math.min(selfZone.endPct - 1, parseInt(e.target.value, 10));
                         update({
                           traverseSelfStartPct: s,
-                          traverseSelfEndPct: Math.max(s + 1, selfRange.endPct),
+                          traverseSelfEndPct: Math.max(s + 1, selfZone.endPct),
                         });
                       }}
                       className="w-full accent-emerald-600 h-1.5"
@@ -557,11 +589,11 @@ export function DrivenAnimationBehaviorControls({
                     <div className="flex justify-between text-[10px] text-slate-600 mb-0.5">
                       <span>Fin</span>
                       <EditableNumericValue
-                        value={selfRange.endPct}
+                        value={selfZone.endPct}
                         unit="%"
                         precision={0}
                         onChange={(v) => {
-                          const endVal = Math.max(selfRange.startPct + 1, Math.min(100, Math.round(v)));
+                          const endVal = Math.max(selfZone.startPct + 1, Math.min(500, Math.round(v)));
                           update({ traverseSelfEndPct: endVal });
                         }}
                         className="font-mono font-bold text-emerald-700"
@@ -569,34 +601,82 @@ export function DrivenAnimationBehaviorControls({
                     </div>
                     <input
                       type="range"
-                      min="1"
-                      max="100"
+                      min="-199"
+                      max="300"
                       step="1"
-                      value={selfRange.endPct}
+                      value={Math.max(-199, Math.min(300, selfZone.endPct))}
                       onChange={(e) => {
-                        const endVal = Math.max(selfRange.startPct + 1, parseInt(e.target.value, 10));
+                        const endVal = Math.max(selfZone.startPct + 1, parseInt(e.target.value, 10));
                         update({ traverseSelfEndPct: endVal });
                       }}
                       className="w-full accent-emerald-600 h-1.5"
                     />
                   </div>
                 </div>
-                <div className="flex items-center gap-1 pt-0.5">
+                <div>
+                  <div className="flex justify-between text-[10px] text-slate-600 mb-0.5">
+                    <span>{crossLabel} (hors collider)</span>
+                    <EditableNumericValue
+                      value={selfZone.crossOffsetPct}
+                      unit="%"
+                      precision={0}
+                      onChange={(v) =>
+                        update({
+                          traverseSelfCrossOffsetPct: Math.max(-400, Math.min(400, Math.round(v))),
+                        })
+                      }
+                      className="font-mono font-bold text-emerald-700"
+                    />
+                  </div>
+                  <input
+                    type="range"
+                    min="-200"
+                    max="200"
+                    step="1"
+                    value={Math.max(-200, Math.min(200, selfZone.crossOffsetPct))}
+                    onChange={(e) =>
+                      update({ traverseSelfCrossOffsetPct: parseInt(e.target.value, 10) })
+                    }
+                    className="w-full accent-emerald-600 h-1.5"
+                  />
+                </div>
+                <div className="flex items-center flex-wrap gap-1 pt-0.5">
                   {[
-                    { label: '0–100%', s: 0, e: 100 },
-                    { label: '0–25%', s: 0, e: 25 },
-                    { label: '25–75%', s: 25, e: 75 },
-                    { label: '75–100%', s: 75, e: 100 },
+                    { label: '0–100%', s: 0, e: 100, c: 0 },
+                    { label: '0–25%', s: 0, e: 25, c: undefined },
+                    { label: '25–75%', s: 25, e: 75, c: undefined },
+                    { label: '75–100%', s: 75, e: 100, c: undefined },
                   ].map((p) => (
                     <button
                       key={`self-preset-${p.label}`}
                       type="button"
-                      onClick={() => update({ traverseSelfStartPct: p.s, traverseSelfEndPct: p.e })}
+                      onClick={() =>
+                        update({
+                          traverseSelfStartPct: p.s,
+                          traverseSelfEndPct: p.e,
+                          ...(p.c !== undefined ? { traverseSelfCrossOffsetPct: p.c } : {}),
+                        })
+                      }
                       className="px-1.5 py-0.5 rounded bg-white hover:bg-emerald-100 border border-emerald-200 text-[9.5px] font-bold text-emerald-800 cursor-pointer"
                     >
                       {p.label}
                     </button>
                   ))}
+                  {selfZone.isCustom && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        update({
+                          traverseSelfStartPct: 0,
+                          traverseSelfEndPct: 100,
+                          traverseSelfCrossOffsetPct: 0,
+                        })
+                      }
+                      className="ml-auto px-1.5 py-0.5 rounded bg-emerald-100 hover:bg-emerald-200 text-[9.5px] font-bold text-emerald-900 cursor-pointer"
+                    >
+                      Réinitialiser
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -607,7 +687,7 @@ export function DrivenAnimationBehaviorControls({
                     Zone Cible ({edgeStartLabel} → {edgeEndLabel})
                   </span>
                   <span className="text-[10px] font-mono font-bold text-amber-700 bg-white px-1.5 py-0.5 rounded border border-amber-200">
-                    {targetRange.startPct}% → {targetRange.endPct}%
+                    {targetZone.startPct}% → {targetZone.endPct}%{targetZone.crossOffsetPct !== 0 ? ` · ${targetZone.crossOffsetPct > 0 ? '+' : ''}${targetZone.crossOffsetPct}%` : ''}
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -615,14 +695,14 @@ export function DrivenAnimationBehaviorControls({
                     <div className="flex justify-between text-[10px] text-slate-600 mb-0.5">
                       <span>Début</span>
                       <EditableNumericValue
-                        value={targetRange.startPct}
+                        value={targetZone.startPct}
                         unit="%"
                         precision={0}
                         onChange={(v) => {
-                          const s = Math.max(0, Math.min(99, Math.round(v)));
+                          const s = Math.max(-400, Math.min(targetZone.endPct - 1, Math.round(v)));
                           update({
                             traverseTargetStartPct: s,
-                            traverseTargetEndPct: Math.max(s + 1, targetRange.endPct),
+                            traverseTargetEndPct: Math.max(s + 1, targetZone.endPct),
                           });
                         }}
                         className="font-mono font-bold text-amber-700"
@@ -630,15 +710,15 @@ export function DrivenAnimationBehaviorControls({
                     </div>
                     <input
                       type="range"
-                      min="0"
-                      max="99"
+                      min="-200"
+                      max="299"
                       step="1"
-                      value={targetRange.startPct}
+                      value={Math.max(-200, Math.min(299, targetZone.startPct))}
                       onChange={(e) => {
-                        const s = parseInt(e.target.value, 10);
+                        const s = Math.min(targetZone.endPct - 1, parseInt(e.target.value, 10));
                         update({
                           traverseTargetStartPct: s,
-                          traverseTargetEndPct: Math.max(s + 1, targetRange.endPct),
+                          traverseTargetEndPct: Math.max(s + 1, targetZone.endPct),
                         });
                       }}
                       className="w-full accent-amber-600 h-1.5"
@@ -648,11 +728,11 @@ export function DrivenAnimationBehaviorControls({
                     <div className="flex justify-between text-[10px] text-slate-600 mb-0.5">
                       <span>Fin</span>
                       <EditableNumericValue
-                        value={targetRange.endPct}
+                        value={targetZone.endPct}
                         unit="%"
                         precision={0}
                         onChange={(v) => {
-                          const endVal = Math.max(targetRange.startPct + 1, Math.min(100, Math.round(v)));
+                          const endVal = Math.max(targetZone.startPct + 1, Math.min(500, Math.round(v)));
                           update({ traverseTargetEndPct: endVal });
                         }}
                         className="font-mono font-bold text-amber-700"
@@ -660,37 +740,85 @@ export function DrivenAnimationBehaviorControls({
                     </div>
                     <input
                       type="range"
-                      min="1"
-                      max="100"
+                      min="-199"
+                      max="300"
                       step="1"
-                      value={targetRange.endPct}
+                      value={Math.max(-199, Math.min(300, targetZone.endPct))}
                       onChange={(e) => {
-                        const endVal = Math.max(targetRange.startPct + 1, parseInt(e.target.value, 10));
+                        const endVal = Math.max(targetZone.startPct + 1, parseInt(e.target.value, 10));
                         update({ traverseTargetEndPct: endVal });
                       }}
                       className="w-full accent-amber-600 h-1.5"
                     />
                   </div>
                 </div>
-                <div className="flex items-center gap-1 pt-0.5">
+                <div>
+                  <div className="flex justify-between text-[10px] text-slate-600 mb-0.5">
+                    <span>{crossLabel} (hors collider)</span>
+                    <EditableNumericValue
+                      value={targetZone.crossOffsetPct}
+                      unit="%"
+                      precision={0}
+                      onChange={(v) =>
+                        update({
+                          traverseTargetCrossOffsetPct: Math.max(-400, Math.min(400, Math.round(v))),
+                        })
+                      }
+                      className="font-mono font-bold text-amber-700"
+                    />
+                  </div>
+                  <input
+                    type="range"
+                    min="-200"
+                    max="200"
+                    step="1"
+                    value={Math.max(-200, Math.min(200, targetZone.crossOffsetPct))}
+                    onChange={(e) =>
+                      update({ traverseTargetCrossOffsetPct: parseInt(e.target.value, 10) })
+                    }
+                    className="w-full accent-amber-600 h-1.5"
+                  />
+                </div>
+                <div className="flex items-center flex-wrap gap-1 pt-0.5">
                   {[
-                    { label: '0–100%', s: 0, e: 100 },
-                    { label: '0–25%', s: 0, e: 25 },
-                    { label: '25–75%', s: 25, e: 75 },
-                    { label: '75–100%', s: 75, e: 100 },
+                    { label: '0–100%', s: 0, e: 100, c: 0 },
+                    { label: '0–25%', s: 0, e: 25, c: undefined },
+                    { label: '25–75%', s: 25, e: 75, c: undefined },
+                    { label: '75–100%', s: 75, e: 100, c: undefined },
                   ].map((p) => (
                     <button
                       key={`target-preset-${p.label}`}
                       type="button"
-                      onClick={() => update({ traverseTargetStartPct: p.s, traverseTargetEndPct: p.e })}
+                      onClick={() =>
+                        update({
+                          traverseTargetStartPct: p.s,
+                          traverseTargetEndPct: p.e,
+                          ...(p.c !== undefined ? { traverseTargetCrossOffsetPct: p.c } : {}),
+                        })
+                      }
                       className="px-1.5 py-0.5 rounded bg-white hover:bg-amber-100 border border-amber-200 text-[9.5px] font-bold text-amber-800 cursor-pointer"
                     >
                       {p.label}
                     </button>
                   ))}
+                  {targetZone.isCustom && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        update({
+                          traverseTargetStartPct: 0,
+                          traverseTargetEndPct: 100,
+                          traverseTargetCrossOffsetPct: 0,
+                        })
+                      }
+                      className="ml-auto px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-[9.5px] font-bold text-amber-900 cursor-pointer"
+                    >
+                      Réinitialiser
+                    </button>
+                  )}
                 </div>
                 <p className="text-[9.5px] text-amber-900/75 leading-tight">
-                  Ajustable aussi directement sur les bords des colliders dans la scène (mode Édition).
+                  Glissez les poignées Début/Fin ou la poignée centrale dans la scène pour décaler la zone (même hors collider). Double-clic sur la scène pour réinitialiser.
                 </p>
               </div>
 
@@ -704,6 +832,170 @@ export function DrivenAnimationBehaviorControls({
                 />
               </label>
             </div>
+          );
+        })()}
+
+        {isCollisionSource && sourceType !== 'collision_traverse' && (() => {
+          const selfZone = normalizeCollisionZoneSpec(
+            b.traverseSelfStartPct,
+            b.traverseSelfEndPct,
+            b.traverseSelfCrossOffsetPct
+          );
+          const targetZone = normalizeCollisionZoneSpec(
+            b.traverseTargetStartPct,
+            b.traverseTargetEndPct,
+            b.traverseTargetCrossOffsetPct
+          );
+          const hasCustomAny = selfZone.isCustom || targetZone.isCustom;
+          return (
+            <details
+              open={hasCustomAny}
+              className="pt-1.5 border-t border-slate-100 rounded-lg"
+            >
+              <summary className="text-[11px] font-semibold text-slate-700 cursor-pointer select-none flex items-center justify-between">
+                <span>Zones de détection (% &amp; décalage hors collider)</span>
+                {hasCustomAny && (
+                  <span className="text-[9.5px] font-mono font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                    Personnalisée
+                  </span>
+                )}
+              </summary>
+              <div className="mt-2 space-y-2">
+                <div className="p-2 rounded-xl bg-emerald-50/50 border border-emerald-200/80 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10.5px] font-bold text-emerald-900">Zone Sujet</span>
+                    <span className="text-[10px] font-mono font-bold text-emerald-700">
+                      {selfZone.startPct}→{selfZone.endPct}% · ↕{selfZone.crossOffsetPct}%
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <div className="bg-white rounded px-1.5 py-0.5 border border-emerald-200 flex items-center justify-between text-[10px]">
+                      <span className="text-slate-500">Déb</span>
+                      <EditableNumericValue
+                        value={selfZone.startPct}
+                        unit="%"
+                        precision={0}
+                        onChange={(v) => {
+                          const s = Math.max(-400, Math.min(selfZone.endPct - 1, Math.round(v)));
+                          update({
+                            traverseSelfStartPct: s,
+                            traverseSelfEndPct: Math.max(s + 1, selfZone.endPct),
+                          });
+                        }}
+                        className="font-mono font-bold text-emerald-700"
+                      />
+                    </div>
+                    <div className="bg-white rounded px-1.5 py-0.5 border border-emerald-200 flex items-center justify-between text-[10px]">
+                      <span className="text-slate-500">Fin</span>
+                      <EditableNumericValue
+                        value={selfZone.endPct}
+                        unit="%"
+                        precision={0}
+                        onChange={(v) =>
+                          update({
+                            traverseSelfEndPct: Math.max(selfZone.startPct + 1, Math.min(500, Math.round(v))),
+                          })
+                        }
+                        className="font-mono font-bold text-emerald-700"
+                      />
+                    </div>
+                    <div className="bg-white rounded px-1.5 py-0.5 border border-emerald-200 flex items-center justify-between text-[10px]">
+                      <span className="text-slate-500">Déc</span>
+                      <EditableNumericValue
+                        value={selfZone.crossOffsetPct}
+                        unit="%"
+                        precision={0}
+                        onChange={(v) =>
+                          update({
+                            traverseSelfCrossOffsetPct: Math.max(-400, Math.min(400, Math.round(v))),
+                          })
+                        }
+                        className="font-mono font-bold text-emerald-700"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-2 rounded-xl bg-amber-50/50 border border-amber-200/80 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10.5px] font-bold text-amber-900">Zone Cible</span>
+                    <span className="text-[10px] font-mono font-bold text-amber-700">
+                      {targetZone.startPct}→{targetZone.endPct}% · ↕{targetZone.crossOffsetPct}%
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <div className="bg-white rounded px-1.5 py-0.5 border border-amber-200 flex items-center justify-between text-[10px]">
+                      <span className="text-slate-500">Déb</span>
+                      <EditableNumericValue
+                        value={targetZone.startPct}
+                        unit="%"
+                        precision={0}
+                        onChange={(v) => {
+                          const s = Math.max(-400, Math.min(targetZone.endPct - 1, Math.round(v)));
+                          update({
+                            traverseTargetStartPct: s,
+                            traverseTargetEndPct: Math.max(s + 1, targetZone.endPct),
+                          });
+                        }}
+                        className="font-mono font-bold text-amber-700"
+                      />
+                    </div>
+                    <div className="bg-white rounded px-1.5 py-0.5 border border-amber-200 flex items-center justify-between text-[10px]">
+                      <span className="text-slate-500">Fin</span>
+                      <EditableNumericValue
+                        value={targetZone.endPct}
+                        unit="%"
+                        precision={0}
+                        onChange={(v) =>
+                          update({
+                            traverseTargetEndPct: Math.max(targetZone.startPct + 1, Math.min(500, Math.round(v))),
+                          })
+                        }
+                        className="font-mono font-bold text-amber-700"
+                      />
+                    </div>
+                    <div className="bg-white rounded px-1.5 py-0.5 border border-amber-200 flex items-center justify-between text-[10px]">
+                      <span className="text-slate-500">Déc</span>
+                      <EditableNumericValue
+                        value={targetZone.crossOffsetPct}
+                        unit="%"
+                        precision={0}
+                        onChange={(v) =>
+                          update({
+                            traverseTargetCrossOffsetPct: Math.max(-400, Math.min(400, Math.round(v))),
+                          })
+                        }
+                        className="font-mono font-bold text-amber-700"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[9.5px] text-slate-500 leading-tight">
+                    Ajustable directement avec les poignées dans la scène (mode Édition).
+                  </p>
+                  {hasCustomAny && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        update({
+                          traverseSelfStartPct: 0,
+                          traverseSelfEndPct: 100,
+                          traverseSelfCrossOffsetPct: 0,
+                          traverseTargetStartPct: 0,
+                          traverseTargetEndPct: 100,
+                          traverseTargetCrossOffsetPct: 0,
+                        })
+                      }
+                      className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-[9.5px] font-bold text-slate-700 shrink-0 cursor-pointer"
+                    >
+                      Réinit. 0–100%
+                    </button>
+                  )}
+                </div>
+              </div>
+            </details>
           );
         })()}
 

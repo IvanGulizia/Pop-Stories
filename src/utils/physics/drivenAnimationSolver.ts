@@ -17,6 +17,7 @@ export interface DrivenAnimationRuntimeState {
   detectedTraverseAxis?: 'left_to_right' | 'right_to_left' | 'top_to_bottom' | 'bottom_to_top';
   lastContactPos?: { x: number; y: number };
   accumulatedTravelPx?: number;
+  touchedTargetIds?: string[];
 }
 
 export function createInitialDrivenAnimationRuntime(
@@ -107,19 +108,39 @@ export interface TraverseRangePct {
   isCustom: boolean;
 }
 
+export interface CollisionZoneSpec extends TraverseRangePct {
+  crossOffsetPct: number;
+}
+
 export function normalizeTraverseRangePct(
   startPct?: number,
   endPct?: number
 ): TraverseRangePct {
   const rawStart = Number.isFinite(startPct) ? Number(startPct) : 0;
   const rawEnd = Number.isFinite(endPct) ? Number(endPct) : 100;
-  const clampedStart = Math.max(0, Math.min(99, rawStart));
-  const clampedEnd = Math.max(clampedStart + 1, Math.min(100, rawEnd));
-  const isCustom = clampedStart > 0.01 || clampedEnd < 99.99;
+  const clampedStart = Math.max(-400, Math.min(499, rawStart));
+  const clampedEnd = Math.max(clampedStart + 1, Math.min(500, rawEnd));
+  const isCustom = Math.abs(clampedStart) > 0.01 || Math.abs(clampedEnd - 100) > 0.01;
   return {
     startPct: Math.round(clampedStart * 10) / 10,
     endPct: Math.round(clampedEnd * 10) / 10,
     isCustom,
+  };
+}
+
+export function normalizeCollisionZoneSpec(
+  startPct?: number,
+  endPct?: number,
+  crossOffsetPct?: number
+): CollisionZoneSpec {
+  const base = normalizeTraverseRangePct(startPct, endPct);
+  const rawCross = Number.isFinite(crossOffsetPct) ? Number(crossOffsetPct) : 0;
+  const clampedCross = Math.max(-400, Math.min(400, rawCross));
+  const roundedCross = Math.round(clampedCross * 10) / 10;
+  return {
+    ...base,
+    crossOffsetPct: roundedCross,
+    isCustom: base.isCustom || Math.abs(roundedCross) > 0.01,
   };
 }
 
@@ -138,21 +159,23 @@ export function sliceTraverseColliderBox(
   box: TraverseBoundsBox,
   startPct?: number,
   endPct?: number,
-  axis: DrivenAnimationTraverseAxis | 'left_to_right' | 'right_to_left' | 'top_to_bottom' | 'bottom_to_top' = 'left_to_right'
+  axis: DrivenAnimationTraverseAxis | 'left_to_right' | 'right_to_left' | 'top_to_bottom' | 'bottom_to_top' = 'left_to_right',
+  crossOffsetPct: number = 0
 ): TraverseBoundsBox {
-  const range = normalizeTraverseRangePct(startPct, endPct);
-  if (!range.isCustom) {
+  const zone = normalizeCollisionZoneSpec(startPct, endPct, crossOffsetPct);
+  if (!zone.isCustom) {
     return { ...box };
   }
-  const s = range.startPct / 100;
-  const e = range.endPct / 100;
+  const s = zone.startPct / 100;
+  const e = zone.endPct / 100;
+  const c = zone.crossOffsetPct / 100;
   const frac = Math.max(0.01, e - s);
   const w = Math.max(1, box.width);
   const h = Math.max(1, box.height);
 
   if (axis === 'top_to_bottom' || axis === 'bottom_to_top') {
     return {
-      x: box.x,
+      x: box.x + w * c,
       y: box.y + h * s,
       width: w,
       height: Math.max(1, h * frac),
@@ -161,14 +184,14 @@ export function sliceTraverseColliderBox(
   if (axis === 'center_inward') {
     return {
       x: box.x + w * s,
-      y: box.y + h * s,
+      y: box.y + h * s + h * c,
       width: Math.max(1, w * frac),
       height: Math.max(1, h * frac),
     };
   }
   return {
     x: box.x + w * s,
-    y: box.y,
+    y: box.y + h * c,
     width: Math.max(1, w * frac),
     height: h,
   };
@@ -252,6 +275,7 @@ export interface DrivenAnimationInputs {
   proximityDistance?: number | null;
   variableValue?: number;
   isTouchingTarget?: boolean;
+  hasNewTargetEntry?: boolean;
   speedPxPerSec?: number;
   healthRatio?: number;
   traverseProgress?: number | null;
@@ -336,6 +360,7 @@ export function stepDrivenAnimationEntity(params: {
       rt.detectedTraverseAxis = undefined;
       rt.lastContactPos = undefined;
       rt.accumulatedTravelPx = 0;
+      rt.touchedTargetIds = undefined;
     }
   }
 
@@ -346,7 +371,8 @@ export function stepDrivenAnimationEntity(params: {
   if (config.sourceType === 'collision_step') {
     const touching = Boolean(inputs.isTouchingTarget);
     const requireExit = config.collisionRequireExit !== false;
-    const canTriggerEnter = touching && (!requireExit || !rt.wasTouching) && rt.cooldownRemaining <= 0;
+    const isFreshEntry = !rt.wasTouching || Boolean(inputs.hasNewTargetEntry);
+    const canTriggerEnter = touching && (!requireExit || isFreshEntry) && rt.cooldownRemaining <= 0;
     const oneFrameStep =
       frameCount > 1
         ? 1 / (frameCount - 1)

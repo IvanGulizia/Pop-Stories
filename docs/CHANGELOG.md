@@ -1,3 +1,12 @@
+## [Phase 10.52 — Correctif Capteurs `trigger_only`, Zones Décalées Hors Collider & Morphing Formes Fermées / Courbe & Longueur] - 2026-12-01
+### Ajouté & Corrigé
+- **Correctif `driven_animation` sur cibles `trigger_only` (« Capteur ») (`matterPhysicsEngine.ts`, `drivenAnimationSolver.ts`, `DrivenAnimationBehaviorControls.tsx`, `HitboxColliderCard.tsx`)** :
+  - Séparation explicite en 3 passes dans `stepMatterPhysics` garantissant que `driven_animation` lit les positions post-step de toutes les cibles quel que soit l'ordre d'itération ; collecte de tous les candidats en contact (priorité aux capteurs `trigger_only` et nouvelles entrées `touchedTargetIds` / `hasNewTargetEntry` même si le sujet repose sur un sol) ; nettoyage de `targetType: 'mouse'` à la bascule vers les modes collision ; alerte dans `HitboxColliderCard` si un capteur utilise une physique dynamique.
+- **Zones visuelles hors collider + Décalage 2D (`Scene.tsx`, `SceneGizmoOverlay.tsx`, `DrivenAnimationBehaviorControls.tsx`)** :
+  - Déblocage `-400..500%` + décalage perpendiculaire (`traverseSelfCrossOffsetPct` / `traverseTargetCrossOffsetPct`) sur les 4 modes collision (`collision_traverse`, `collision_step`, `collision_hold`, `collision_travel`), poignée centrale 2D de déplacement libre sur la scène, fil de liaison vers le collider d'origine, badge temps réel au glisser et double-clic pour réinitialiser.
+- **Morphing Formes Fermées, Pot de Peinture & Option 1 `Courbe & Longueur` (`vectorDrawing.ts`, `strokeMorphSolver.ts`, `advancedTimelineSolver.ts`, `DrawingCanvas.tsx`, `DrawingLayerPoseInspector.tsx`)** :
+  - Spline périodique C1 sur contours fermés, protection des tracés ouverts sous l'outil Pot de peinture, pénalité de rôle `isFillOnly` pour apparier proprement `fill_bucket` vs contours, et nouveau sélecteur `Interpolation : Linéaire | Courbe & Longueur` préservant la courbure et la longueur d'arc pendant le morphing.
+
 ## [Phase 10.51 — Ancrage Unity `t=0`, Sous-zones `%` Traversée, Retour Pull Sans Rupture & Raccourcis RuleBook] - 2026-11-29
 ### Ajouté & Amélioré
 - **Auto-Key / Keyframe `t = 0` automatique façon Unity (`advancedTimelineSolver.ts`, `FullScreenDrawingModal.tsx`)** :

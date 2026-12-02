@@ -7,6 +7,7 @@ import {
   interpolateMorphPaths,
   resamplePointsByArcLength,
 } from '../utils/strokeMorphSolver';
+import { pointsToSmoothPath } from '../utils/vectorDrawing';
 import {
   clearLayerKeyframeMorphPaths,
   createDefaultAdvancedTimeline,
@@ -236,5 +237,132 @@ describe('Stroke Morphing (Prosopopus-style vector interpolation)', () => {
     const trackAfterClear = cleared.tracks.find((t) => t.layerId === 'layer-1')!;
     expect(trackAfterClear.keyframes[1].morphPaths).toBeUndefined();
     expect(trackAfterClear.keyframes[1].rotation).toBe(10);
+  });
+
+  it('builds C1 periodic closed splines without seam kinks and keeps fill_bucket paired with fills', () => {
+    const square = [
+      { x: 40, y: 40 },
+      { x: 140, y: 40 },
+      { x: 140, y: 140 },
+      { x: 40, y: 140 },
+      { x: 40, y: 40 },
+    ];
+    const smoothClosed = pointsToSmoothPath(square, true);
+    expect(smoothClosed.startsWith('M ')).toBe(true);
+    expect(smoothClosed.endsWith('Z')).toBe(true);
+    expect(smoothClosed).not.toContain('L ');
+
+    const outlineA: VectorPath = {
+      id: 'outline-a',
+      type: 'circle',
+      d: '',
+      circle: { cx: 100, cy: 100, r: 40 },
+      stroke: '#111827',
+      strokeWidth: 4,
+      fill: 'none',
+    };
+    const bucketA: VectorPath = {
+      id: 'bucket-a',
+      type: 'fill_bucket',
+      d: 'M 70 70 L 130 70 L 130 130 L 70 130 Z',
+      stroke: 'none',
+      strokeWidth: 0,
+      fill: '#ef4444',
+    };
+    const outlineB: VectorPath = {
+      id: 'outline-b',
+      type: 'circle',
+      d: '',
+      circle: { cx: 100, cy: 100, r: 50 },
+      stroke: '#111827',
+      strokeWidth: 4,
+      fill: 'none',
+    };
+    const bucketB: VectorPath = {
+      id: 'bucket-b',
+      type: 'fill_bucket',
+      d: 'M 60 60 L 140 60 L 140 140 L 60 140 Z',
+      stroke: 'none',
+      strokeWidth: 0,
+      fill: '#3b82f6',
+    };
+
+    // Pass reversed array in target to ensure role penalty pairs outline<->outline and bucket<->bucket
+    const morphed = interpolateMorphPaths([outlineA, bucketA], [bucketB, outlineB], 0.5);
+    expect(morphed).toHaveLength(2);
+    const bucketMid = morphed.find((m) => m.type === 'fill_bucket');
+    expect(bucketMid).toBeDefined();
+    expect(bucketMid?.stroke).toBe('none');
+    expect(bucketMid?.strokeWidth).toBe(0);
+  });
+
+  it('preserves arc length and natural bending with curve_length morphInterpolationMode', () => {
+    const wormFlat: VectorPath = {
+      id: 'worm-0',
+      type: 'freehand',
+      d: 'M 20 150 L 70 150 L 120 150 L 170 150',
+      points: [
+        { x: 20, y: 150 },
+        { x: 70, y: 150 },
+        { x: 120, y: 150 },
+        { x: 170, y: 150 },
+      ],
+      stroke: '#16a34a',
+      strokeWidth: 6,
+      fill: 'none',
+      layerId: 'layer-worm',
+    };
+    // Total length = 150px; upright 90-deg bent worm of identical 150px length
+    const wormArch: VectorPath = {
+      id: 'worm-1',
+      type: 'freehand',
+      d: 'M 20 150 L 20 75 L 95 75',
+      points: [
+        { x: 20, y: 150 },
+        { x: 20, y: 75 },
+        { x: 95, y: 75 },
+      ],
+      stroke: '#16a34a',
+      strokeWidth: 6,
+      fill: 'none',
+      layerId: 'layer-worm',
+    };
+
+    const polyLen = (pts: { x: number; y: number }[]) => {
+      let acc = 0;
+      for (let i = 1; i < pts.length; i++) {
+        acc += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+      }
+      return acc;
+    };
+
+    const linearMid = interpolateMorphPaths([wormFlat], [wormArch], 0.5, 'linear');
+    const curveMid = interpolateMorphPaths([wormFlat], [wormArch], 0.5, 'curve_length');
+    const lenLinear = polyLen(linearMid[0].points || []);
+    const lenCurve = polyLen(curveMid[0].points || []);
+    // Linear chord shrinks significantly compared to 150px, while curve_length preserves arc length
+    expect(lenLinear).toBeLessThan(135);
+    expect(lenCurve).toBeCloseTo(150, 0);
+
+    // Also verify integration with Advanced Timeline
+    const layers: DrawingLayer[] = [
+      { id: 'layer-worm', name: 'Ver', visible: true, locked: false, opacity: 1 },
+    ];
+    const tl0: StateAdvancedTimeline = { ...createDefaultAdvancedTimeline(layers), durationSec: 2 };
+    const { nextTimeline } = upsertLayerKeyframe({
+      timeline: tl0,
+      layerId: 'layer-worm',
+      timeSec: 1,
+      patch: { morphPaths: [wormArch], morphInterpolationMode: 'curve_length' },
+      baseLayerPaths: [wormFlat],
+    });
+    const evalMid = evaluateAdvancedTimelineAtTime({
+      timeline: nextTimeline,
+      layers,
+      paths: [wormFlat],
+      timeSec: 0.5,
+    });
+    expect(evalMid['layer-worm'].morphInterpolationMode).toBe('curve_length');
+    expect(polyLen(evalMid['layer-worm'].morphedPaths?.[0].points || [])).toBeCloseTo(150, 0);
   });
 });

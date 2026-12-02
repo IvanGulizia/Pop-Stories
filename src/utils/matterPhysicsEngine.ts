@@ -151,6 +151,7 @@ import {
   computeColliderTraverseProgress,
   createInitialDrivenAnimationRuntime,
   detectAutoTraverseAxis,
+  normalizeCollisionZoneSpec,
   normalizeTraverseRangePct,
   resolveTraverseSliceAxis,
   sliceTraverseColliderBox,
@@ -4567,6 +4568,19 @@ export function stepMatterPhysics(params: {
   // Résolution des transformations dans l'ordre topologique (parents avant enfants)
   const orderedEntities = sortEntitiesTopologically(liveEntities);
   const resolvedTransforms = new Map<string, { position: Position; rotation: number; flipX: boolean }>();
+  const pass1MetaMap = new Map<
+    string,
+    {
+      effectiveBehaviors: EntityBehavior[];
+      body: Matter.Body | undefined;
+      health: HealthBehaviorConfig | undefined;
+      snapBeh: SnapBehaviorConfig | undefined;
+      newX: number;
+      newY: number;
+      nextFlipX: boolean;
+      puppetCandidateForEntity: Parameters<typeof resolveLocomotionAndPuppetState>[0]['puppet'];
+    }
+  >();
 
   for (const entity of orderedEntities) {
     if (entity.disabled) continue;
@@ -6735,6 +6749,26 @@ export function stepMatterPhysics(params: {
       }
     }
 
+    pass1MetaMap.set(entity.id, {
+      effectiveBehaviors,
+      body,
+      health,
+      snapBeh,
+      newX,
+      newY,
+      nextFlipX,
+      puppetCandidateForEntity,
+    });
+  }
+
+  // Pass 2 : Animations pilotées et timelines avancées (après mise à jour complète de snapLiveEntities et resolvedTransforms pour toutes les entités)
+  for (const entity of orderedEntities) {
+    if (entity.disabled) continue;
+    const pass1Meta = pass1MetaMap.get(entity.id);
+    if (!pass1Meta) continue;
+    const { effectiveBehaviors, body } = pass1Meta;
+    const currentState = entity.states[entity.currentStateId];
+
     // Cas 4b : Animation Pilotée façon Kitty / Draco (Variable, Proximité, Collisions, Traversée, Vitesse, Santé, Composants)
     const drivenBeh = effectiveBehaviors.find((b) => b.type === 'driven_animation') as
       | DrivenAnimationBehaviorConfig
@@ -6808,6 +6842,8 @@ export function stepMatterPhysics(params: {
       }
 
       let isTouchingTarget = false;
+      let hasNewTargetEntry = false;
+      let touchedTargetIds: string[] = [];
       let traverseProgress: number | null = null;
       let entryEdgeHint: 'left_to_right' | 'right_to_left' | 'top_to_bottom' | 'bottom_to_top' | null = null;
       let movedDistanceWhileTouchingPx = 0;
@@ -6827,16 +6863,44 @@ export function stepMatterPhysics(params: {
             ? 'type'
             : rawTgtType === 'nearest_tag'
             ? 'tag'
+            : rawTgtType === 'mouse'
+            ? 'any'
             : rawTgtType;
         const cleanTag = (drivenBeh.targetTag || '').trim().replace(/^#/, '').toLowerCase();
+
+        const selfZone = normalizeCollisionZoneSpec(
+          drivenBeh.traverseSelfStartPct,
+          drivenBeh.traverseSelfEndPct,
+          drivenBeh.traverseSelfCrossOffsetPct
+        );
+        const targetZone = normalizeCollisionZoneSpec(
+          drivenBeh.traverseTargetStartPct,
+          drivenBeh.traverseTargetEndPct,
+          drivenBeh.traverseTargetCrossOffsetPct
+        );
+        const hasCustomCollisionZones = Boolean(selfZone.isCustom || targetZone.isCustom);
+        const rawTraverseAxis =
+          drivenBeh.traverseAxis ||
+          (drivenBeh.sourceType === 'collision_traverse' ? 'auto' : 'left_to_right');
+
+        const touchingCandidates: Array<{
+          other: Entity;
+          activeSelfBox: ReturnType<typeof sliceTraverseColliderBox>;
+          activeOtherBox: ReturnType<typeof sliceTraverseColliderBox>;
+          isSensorLike: boolean;
+          isDynamic: boolean;
+          entryEdgeHint: 'left_to_right' | 'right_to_left' | 'top_to_bottom' | 'bottom_to_top';
+          traverseProgress: number;
+        }> = [];
 
         for (const other of Object.values(snapLiveEntities)) {
           if (!other || other.disabled || other.id === entity.id) continue;
           if (other.colliderMode === 'disabled') continue;
-          if (ignoreSensors) {
-            const otherBody = bodyMap.get(other.id);
-            if (other.colliderMode === 'trigger_only' || otherBody?.isSensor) continue;
-          }
+          const otherBody = bodyMap.get(other.id);
+          const isSensorLike =
+            other.colliderMode === 'trigger_only' || Boolean(otherBody?.isSensor);
+          if (ignoreSensors && isSensorLike) continue;
+
           if (tgtType === 'entity' && other.id !== drivenBeh.targetEntityId) continue;
           if (tgtType === 'type' && other.type !== drivenBeh.targetEntityType) continue;
           if (tgtType === 'tag') {
@@ -6848,42 +6912,34 @@ export function stepMatterPhysics(params: {
           }
 
           const bOther = getEntityWorldColliderBounds(other);
-          const selfRange =
-            drivenBeh.sourceType === 'collision_traverse'
-              ? normalizeTraverseRangePct(
-                  drivenBeh.traverseSelfStartPct,
-                  drivenBeh.traverseSelfEndPct
-                )
-              : null;
-          const targetRange =
-            drivenBeh.sourceType === 'collision_traverse'
-              ? normalizeTraverseRangePct(
-                  drivenBeh.traverseTargetStartPct,
-                  drivenBeh.traverseTargetEndPct
-                )
-              : null;
-          const hasCustomTraverseZones = Boolean(
-            selfRange?.isCustom || targetRange?.isCustom
-          );
-          const rawTraverseAxis = drivenBeh.traverseAxis || 'auto';
           const sliceAxisHint =
             rawTraverseAxis === 'auto' && rtState.wasTouching && rtState.detectedTraverseAxis
               ? rtState.detectedTraverseAxis
               : resolveTraverseSliceAxis(rawTraverseAxis, bSelf, bOther);
-          const activeSelfBox =
-            hasCustomTraverseZones && selfRange
-              ? sliceTraverseColliderBox(bSelf, selfRange.startPct, selfRange.endPct, sliceAxisHint)
-              : bSelf;
-          const activeOtherBox =
-            hasCustomTraverseZones && targetRange
-              ? sliceTraverseColliderBox(bOther, targetRange.startPct, targetRange.endPct, sliceAxisHint)
-              : bOther;
+          const activeSelfBox = hasCustomCollisionZones
+            ? sliceTraverseColliderBox(
+                bSelf,
+                selfZone.startPct,
+                selfZone.endPct,
+                sliceAxisHint,
+                selfZone.crossOffsetPct
+              )
+            : bSelf;
+          const activeOtherBox = hasCustomCollisionZones
+            ? sliceTraverseColliderBox(
+                bOther,
+                targetZone.startPct,
+                targetZone.endPct,
+                sliceAxisHint,
+                targetZone.crossOffsetPct
+              )
+            : bOther;
 
-          let touching = hasCustomTraverseZones
+          let touching = hasCustomCollisionZones
             ? boxesOverlapForTraverse(activeSelfBox, activeOtherBox, 1.5)
             : activePhysicsCollisionPairs.has(`${entity.id}:::${other.id}`) ||
               activePhysicsCollisionPairs.has(`${other.id}:::${entity.id}`);
-          if (!touching && !hasCustomTraverseZones) {
+          if (!touching && !hasCustomCollisionZones) {
             const tol = 2;
             if (bSelf.colliderType === 'circle' && bOther.colliderType === 'circle') {
               const rSum = bSelf.radius + bOther.radius + tol;
@@ -6907,46 +6963,96 @@ export function stepMatterPhysics(params: {
           }
 
           if (touching && sideFilter !== 'all') {
-            const contactNormal = activePhysicsCollisionNormals.get(`${entity.id}:::${other.id}`) || null;
-            const sideOnSelf = computeDirectionalCollisionSide(bSelf, bOther, contactNormal);
+            const contactNormal = !hasCustomCollisionZones
+              ? activePhysicsCollisionNormals.get(`${entity.id}:::${other.id}`) || null
+              : null;
+            const sideOnSelf = computeDirectionalCollisionSide(
+              hasCustomCollisionZones
+                ? {
+                    ...activeSelfBox,
+                    centerX: activeSelfBox.x + activeSelfBox.width / 2,
+                    centerY: activeSelfBox.y + activeSelfBox.height / 2,
+                  }
+                : bSelf,
+              hasCustomCollisionZones
+                ? {
+                    ...activeOtherBox,
+                    centerX: activeOtherBox.x + activeOtherBox.width / 2,
+                    centerY: activeOtherBox.y + activeOtherBox.height / 2,
+                  }
+                : bOther,
+              contactNormal
+            );
             if (sideOnSelf !== sideFilter) {
               touching = false;
             }
           }
 
           if (touching) {
-            isTouchingTarget = true;
-            linkTargetPt = {
-              x: other.position.x + other.size.width / 2,
-              y: other.position.y + other.size.height / 2,
-            };
-            entryEdgeHint = detectAutoTraverseAxis(bSelf, bOther);
+            const candEntryEdge = detectAutoTraverseAxis(activeSelfBox, activeOtherBox);
             const resolvedAxis =
               rawTraverseAxis === 'auto'
                 ? rtState.wasTouching && rtState.detectedTraverseAxis
                   ? rtState.detectedTraverseAxis
-                  : entryEdgeHint
+                  : candEntryEdge
                 : rawTraverseAxis;
-            traverseProgress = computeColliderTraverseProgress(
+            const candProgress = computeColliderTraverseProgress(
               activeSelfBox,
               activeOtherBox,
               resolvedAxis
             );
-
-            const relContact = {
-              x: selfCenterX - (other.position.x + other.size.width / 2),
-              y: selfCenterY - (other.position.y + other.size.height / 2),
-            };
-            nextLastContactPos = relContact;
-            if (rtState.wasTouching && rtState.lastContactPos) {
-              movedDistanceWhileTouchingPx = Math.hypot(
-                relContact.x - rtState.lastContactPos.x,
-                relContact.y - rtState.lastContactPos.y
-              );
-            }
-            break;
+            touchingCandidates.push({
+              other,
+              activeSelfBox,
+              activeOtherBox,
+              isSensorLike,
+              isDynamic: Boolean(otherBody && !otherBody.isStatic),
+              entryEdgeHint: candEntryEdge,
+              traverseProgress: candProgress,
+            });
           }
         }
+
+        const prevTouchedSet = new Set(rtState.touchedTargetIds || []);
+        touchedTargetIds = touchingCandidates.map((c) => c.other.id);
+        hasNewTargetEntry = touchedTargetIds.some((id) => !prevTouchedSet.has(id));
+
+        if (touchingCandidates.length > 0) {
+          touchingCandidates.sort((a, b) => {
+            const aNew = !prevTouchedSet.has(a.other.id) ? 1 : 0;
+            const bNew = !prevTouchedSet.has(b.other.id) ? 1 : 0;
+            if (aNew !== bNew) return bNew - aNew;
+            const aSensor = a.isSensorLike && !ignoreSensors ? 1 : 0;
+            const bSensor = b.isSensorLike && !ignoreSensors ? 1 : 0;
+            if (aSensor !== bSensor) return bSensor - aSensor;
+            const aDyn = a.isDynamic ? 1 : 0;
+            const bDyn = b.isDynamic ? 1 : 0;
+            if (aDyn !== bDyn) return bDyn - aDyn;
+            return b.traverseProgress - a.traverseProgress;
+          });
+
+          const best = touchingCandidates[0];
+          isTouchingTarget = true;
+          linkTargetPt = {
+            x: best.other.position.x + best.other.size.width / 2,
+            y: best.other.position.y + best.other.size.height / 2,
+          };
+          entryEdgeHint = best.entryEdgeHint;
+          traverseProgress = best.traverseProgress;
+
+          const relContact = {
+            x: selfCenterX - (best.other.position.x + best.other.size.width / 2),
+            y: selfCenterY - (best.other.position.y + best.other.size.height / 2),
+          };
+          nextLastContactPos = relContact;
+          if (rtState.wasTouching && rtState.lastContactPos) {
+            movedDistanceWhileTouchingPx = Math.hypot(
+              relContact.x - rtState.lastContactPos.x,
+              relContact.y - rtState.lastContactPos.y
+            );
+          }
+        }
+
         if (!linkTargetPt && tgtType === 'entity' && drivenBeh.targetEntityId && snapLiveEntities[drivenBeh.targetEntityId]) {
           const te = snapLiveEntities[drivenBeh.targetEntityId];
           linkTargetPt = { x: te.position.x + te.size.width / 2, y: te.position.y + te.size.height / 2 };
@@ -7082,6 +7188,7 @@ export function stepMatterPhysics(params: {
           proximityDistance,
           variableValue,
           isTouchingTarget,
+          hasNewTargetEntry,
           speedPxPerSec,
           healthRatio,
           traverseProgress,
@@ -7094,6 +7201,7 @@ export function stepMatterPhysics(params: {
         },
       });
       stepOut.nextRuntime.lastContactPos = nextLastContactPos;
+      stepOut.nextRuntime.touchedTargetIds = touchedTargetIds;
       drivenAnimationStates.set(entity.id, stepOut.nextRuntime);
       if (drivenBeh.driveFlipbook !== false) {
         drivenProgressForAdvanced = stepOut.effectiveProgress;
@@ -7253,6 +7361,23 @@ export function stepMatterPhysics(params: {
         };
       }
     }
+  }
+
+  // Pass 3 : Coordination Option A des états visuels (Controller, Fuite, Suivre, Patrouille, Errance, Marionnette)
+  for (const entity of orderedEntities) {
+    if (entity.disabled) continue;
+    const pass1Meta = pass1MetaMap.get(entity.id);
+    if (!pass1Meta) continue;
+    const {
+      effectiveBehaviors,
+      body,
+      health,
+      snapBeh,
+      newX,
+      newY,
+      nextFlipX,
+      puppetCandidateForEntity,
+    } = pass1Meta;
 
     const lockStateByDeath = Boolean(
       health &&

@@ -237,6 +237,37 @@ export const DrawingLayerPoseInspector: React.FC<DrawingLayerPoseInspectorProps>
               </button>
             )}
           </div>
+          <div className="flex items-center justify-between gap-1.5 pt-1">
+            <span className="text-[10px] font-semibold text-slate-500">Interpolation</span>
+            <div className="grid grid-cols-2 gap-1 bg-slate-100 p-0.5 rounded-lg">
+              <button
+                type="button"
+                disabled={isPlayingPreview}
+                onClick={() => onPoseChange({ morphInterpolationMode: 'linear' }, true)}
+                className={`px-2 py-0.5 rounded-md text-[10px] font-bold cursor-pointer transition-colors ${
+                  (pose.morphInterpolationMode || 'linear') === 'linear'
+                    ? 'bg-white text-cyan-800 shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+                title="Interpolation linéaire point par point"
+              >
+                Linéaire
+              </button>
+              <button
+                type="button"
+                disabled={isPlayingPreview}
+                onClick={() => onPoseChange({ morphInterpolationMode: 'curve_length' }, true)}
+                className={`px-2 py-0.5 rounded-md text-[10px] font-bold cursor-pointer transition-colors ${
+                  pose.morphInterpolationMode === 'curve_length'
+                    ? 'bg-cyan-600 text-white shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+                title="Préserve la longueur d'arc et la courbure du trait (ex: ver qui se dresse)"
+              >
+                Courbe &amp; Longueur
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

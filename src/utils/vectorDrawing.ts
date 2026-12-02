@@ -72,6 +72,27 @@ export function pointsToSmoothPath(points: VectorPoint[], isClosed = false): str
   if (points.length === 1) {
     return `M ${points[0].x} ${points[0].y} L ${points[0].x + 0.1} ${points[0].y + 0.1}`;
   }
+  if (isClosed && points.length >= 3) {
+    const lastPt = points[points.length - 1];
+    const firstPt = points[0];
+    const loopPts =
+      Math.hypot(lastPt.x - firstPt.x, lastPt.y - firstPt.y) <= 0.5 && points.length > 3
+        ? points.slice(0, -1)
+        : points;
+    const n = loopPts.length;
+    const startMidX = (loopPts[n - 1].x + loopPts[0].x) / 2;
+    const startMidY = (loopPts[n - 1].y + loopPts[0].y) / 2;
+    let path = `M ${startMidX} ${startMidY}`;
+    for (let i = 0; i < n; i++) {
+      const curr = loopPts[i];
+      const next = loopPts[(i + 1) % n];
+      const midX = (curr.x + next.x) / 2;
+      const midY = (curr.y + next.y) / 2;
+      path += ` Q ${curr.x} ${curr.y}, ${midX} ${midY}`;
+    }
+    path += ' Z';
+    return path;
+  }
   let path = `M ${points[0].x} ${points[0].y}`;
   for (let i = 1; i < points.length; i++) {
     const xc = (points[i].x + points[i - 1].x) / 2;

@@ -72,8 +72,9 @@ import { getSnapAnchorWorldPoint, matchesSnapFilter } from '../utils/physics/sna
 import { getPivotWorldPosition, resolveEffectivePivot } from '../utils/physics/pivotHelpers';
 import { getEntityWorldColliderBounds } from '../utils/collider';
 import {
-  normalizeTraverseRangePct,
+  normalizeCollisionZoneSpec,
   resolveTraverseSliceAxis,
+  sliceTraverseColliderBox,
 } from '../utils/physics/drivenAnimationSolver';
 import { applyBucketFill } from '../utils/floodFill';
 import {
@@ -1778,7 +1779,7 @@ export function Scene({ onOpenCreateModal }: SceneProps) {
               ));
             })()}
 
-            {/* 7.6 POIGNÉES INTERACTIVES DES SOUS-ZONES % TRAVERSÉE COLLIDER (MODE ÉDITION) */}
+            {/* 7.6 POIGNÉES INTERACTIVES DES ZONES % & DÉCALAGE HORS COLLIDER (MODE ÉDITION) */}
             {!isPlayMode && !spawnCanvasPick && !jointCanvasPick && !snapPinCanvasPick && !selectedLayerId && selectedEntityId && (() => {
               const selEnt = entities[selectedEntityId];
               if (!selEnt || selEnt.visible === false) return null;
@@ -1786,14 +1787,26 @@ export function Scene({ onOpenCreateModal }: SceneProps) {
               const drivenBeh = effective.find(
                 (b): b is DrivenAnimationBehaviorConfig => b.type === 'driven_animation'
               );
-              if (!drivenBeh || drivenBeh.sourceType !== 'collision_traverse') return null;
+              const isCollisionSource =
+                drivenBeh &&
+                (drivenBeh.sourceType === 'collision_traverse' ||
+                  drivenBeh.sourceType === 'collision_step' ||
+                  drivenBeh.sourceType === 'collision_hold' ||
+                  drivenBeh.sourceType === 'collision_travel');
+              if (!drivenBeh || !isCollisionSource) return null;
 
+              const tgtTypeNorm =
+                drivenBeh.targetType === 'type'
+                  ? 'nearest_type'
+                  : drivenBeh.targetType === 'tag'
+                  ? 'nearest_tag'
+                  : drivenBeh.targetType;
               let targetEnt: typeof selEnt | null = null;
               const selCx = selEnt.position.x + selEnt.size.width / 2;
               const selCy = selEnt.position.y + selEnt.size.height / 2;
-              if (drivenBeh.targetType === 'entity' && drivenBeh.targetEntityId && entities[drivenBeh.targetEntityId]) {
+              if (tgtTypeNorm === 'entity' && drivenBeh.targetEntityId && entities[drivenBeh.targetEntityId]) {
                 targetEnt = entities[drivenBeh.targetEntityId];
-              } else if (drivenBeh.targetType === 'nearest_type' && drivenBeh.targetEntityType) {
+              } else if (tgtTypeNorm === 'nearest_type' && drivenBeh.targetEntityType) {
                 let bestDist = Infinity;
                 for (const cand of Object.values(entities)) {
                   if (cand.id === selEnt.id || cand.visible === false || cand.type !== drivenBeh.targetEntityType) continue;
@@ -1805,13 +1818,15 @@ export function Scene({ onOpenCreateModal }: SceneProps) {
                     targetEnt = cand;
                   }
                 }
-              } else if (drivenBeh.targetType === 'nearest_tag' && drivenBeh.targetTag) {
+              } else if (tgtTypeNorm === 'nearest_tag' && drivenBeh.targetTag) {
                 const cleanTag = drivenBeh.targetTag.trim().replace(/^#/, '').toLowerCase();
                 if (cleanTag) {
                   let bestDist = Infinity;
                   for (const cand of Object.values(entities)) {
                     if (cand.id === selEnt.id || cand.visible === false) continue;
-                    const hasTag = (cand.tags || []).some((t) => t.trim().toLowerCase() === cleanTag);
+                    const hasTag = (cand.tags || []).some(
+                      (t) => t.trim().replace(/^#/, '').toLowerCase() === cleanTag
+                    );
                     if (!hasTag) continue;
                     const ccx = cand.position.x + cand.size.width / 2;
                     const ccy = cand.position.y + cand.size.height / 2;
@@ -1827,19 +1842,22 @@ export function Scene({ onOpenCreateModal }: SceneProps) {
               const bSelf = getEntityWorldColliderBounds(selEnt);
               const bTarget = targetEnt ? getEntityWorldColliderBounds(targetEnt) : null;
               const sliceAxis = resolveTraverseSliceAxis(
-                drivenBeh.traverseAxis || 'auto',
+                drivenBeh.traverseAxis ||
+                  (drivenBeh.sourceType === 'collision_traverse' ? 'auto' : 'left_to_right'),
                 bSelf,
                 bTarget || bSelf
               );
               const isVertical = sliceAxis === 'top_to_bottom' || sliceAxis === 'bottom_to_top';
 
-              const selfRange = normalizeTraverseRangePct(
+              const selfZone = normalizeCollisionZoneSpec(
                 drivenBeh.traverseSelfStartPct,
-                drivenBeh.traverseSelfEndPct
+                drivenBeh.traverseSelfEndPct,
+                drivenBeh.traverseSelfCrossOffsetPct
               );
-              const targetRange = normalizeTraverseRangePct(
+              const targetZone = normalizeCollisionZoneSpec(
                 drivenBeh.traverseTargetStartPct,
-                drivenBeh.traverseTargetEndPct
+                drivenBeh.traverseTargetEndPct,
+                drivenBeh.traverseTargetCrossOffsetPct
               );
 
               const applyTraversePatch = (patch: Partial<DrivenAnimationBehaviorConfig>) => {
@@ -1863,51 +1881,72 @@ export function Scene({ onOpenCreateModal }: SceneProps) {
               const handles: Array<{
                 key: string;
                 role: 'self' | 'target';
-                edge: 'start' | 'end';
+                edge: 'start' | 'end' | 'move';
                 box: { x: number; y: number; width: number; height: number };
-                pct: number;
                 x: number;
                 y: number;
                 colorCls: string;
                 title: string;
+                readout: string;
               }> = [];
 
-              const pushPair = (
+              const pushTriplet = (
                 role: 'self' | 'target',
                 box: { x: number; y: number; width: number; height: number },
-                range: { startPct: number; endPct: number },
+                zone: { startPct: number; endPct: number; crossOffsetPct: number },
                 colorCls: string,
                 label: string
               ) => {
-                const sFrac = range.startPct / 100;
-                const eFrac = range.endPct / 100;
+                const sliceBox = sliceTraverseColliderBox(
+                  box,
+                  zone.startPct,
+                  zone.endPct,
+                  sliceAxis,
+                  zone.crossOffsetPct
+                );
+                const readout = `${zone.startPct}–${zone.endPct}%${
+                  zone.crossOffsetPct !== 0
+                    ? ` · ${zone.crossOffsetPct > 0 ? '+' : ''}${zone.crossOffsetPct}%`
+                    : ''
+                }`;
                 handles.push({
                   key: `${role}-start`,
                   role,
                   edge: 'start',
                   box,
-                  pct: range.startPct,
-                  x: isVertical ? box.x + box.width * 0.32 : box.x + box.width * sFrac,
-                  y: isVertical ? box.y + box.height * sFrac : box.y + box.height * 0.32,
+                  x: isVertical ? sliceBox.x + sliceBox.width * 0.28 : sliceBox.x,
+                  y: isVertical ? sliceBox.y : sliceBox.y + sliceBox.height * 0.28,
                   colorCls,
-                  title: `${label} Début : ${range.startPct}% (glisser)`,
+                  title: `${label} Début : ${zone.startPct}% (glisser même hors collider · Shift=5% · double-clic=réinit.)`,
+                  readout,
                 });
                 handles.push({
                   key: `${role}-end`,
                   role,
                   edge: 'end',
                   box,
-                  pct: range.endPct,
-                  x: isVertical ? box.x + box.width * 0.68 : box.x + box.width * eFrac,
-                  y: isVertical ? box.y + box.height * eFrac : box.y + box.height * 0.68,
+                  x: isVertical ? sliceBox.x + sliceBox.width * 0.72 : sliceBox.x + sliceBox.width,
+                  y: isVertical ? sliceBox.y + sliceBox.height : sliceBox.y + sliceBox.height * 0.72,
                   colorCls,
-                  title: `${label} Fin : ${range.endPct}% (glisser)`,
+                  title: `${label} Fin : ${zone.endPct}% (glisser même hors collider · Shift=5% · double-clic=réinit.)`,
+                  readout,
+                });
+                handles.push({
+                  key: `${role}-move`,
+                  role,
+                  edge: 'move',
+                  box,
+                  x: sliceBox.x + sliceBox.width / 2,
+                  y: sliceBox.y + sliceBox.height / 2,
+                  colorCls,
+                  title: `${label} Déplacer la zone librement (2D · Shift=5% · double-clic=réinit. 0–100%)`,
+                  readout,
                 });
               };
 
-              pushPair('self', bSelf, selfRange, 'bg-emerald-600', `Sujet (${selEnt.name})`);
+              pushTriplet('self', bSelf, selfZone, 'bg-emerald-600', `Sujet (${selEnt.name})`);
               if (bTarget && targetEnt) {
-                pushPair('target', bTarget, targetRange, 'bg-amber-500', `Cible (${targetEnt.name})`);
+                pushTriplet('target', bTarget, targetZone, 'bg-amber-500', `Cible (${targetEnt.name})`);
               }
 
               return handles.map((h) => (
@@ -1918,23 +1957,63 @@ export function Scene({ onOpenCreateModal }: SceneProps) {
                   aria-label={h.title}
                   title={h.title}
                   onClick={(e) => e.stopPropagation()}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    useSceneStore.getState().pushSceneHistory();
+                    applyTraversePatch(
+                      h.role === 'self'
+                        ? {
+                            traverseSelfStartPct: 0,
+                            traverseSelfEndPct: 100,
+                            traverseSelfCrossOffsetPct: 0,
+                          }
+                        : {
+                            traverseTargetStartPct: 0,
+                            traverseTargetEndPct: 100,
+                            traverseTargetCrossOffsetPct: 0,
+                          }
+                    );
+                  }}
                   onPointerDown={(e) => {
                     e.stopPropagation();
                     e.preventDefault();
                     useSceneStore.getState().pushSceneHistory();
                     setDraggingTraverseHandle(h.key);
                     const startTarget = e.currentTarget;
+                    const startCanvasPt = computeCanvasPoint(e.clientX, e.clientY);
+                    const stInit = useSceneStore.getState();
+                    const entInit = stInit.entities[selEnt.id];
+                    const behInit = entInit
+                      ? getEffectiveBehaviors(
+                          entInit,
+                          entInit.states[entInit.currentStateId]
+                        ).find((b): b is DrivenAnimationBehaviorConfig => b.id === drivenBeh.id)
+                      : drivenBeh;
+                    const initZone = normalizeCollisionZoneSpec(
+                      h.role === 'self'
+                        ? behInit?.traverseSelfStartPct
+                        : behInit?.traverseTargetStartPct,
+                      h.role === 'self'
+                        ? behInit?.traverseSelfEndPct
+                        : behInit?.traverseTargetEndPct,
+                      h.role === 'self'
+                        ? behInit?.traverseSelfCrossOffsetPct
+                        : behInit?.traverseTargetCrossOffsetPct
+                    );
+
                     try {
                       startTarget.setPointerCapture(e.pointerId);
                     } catch {
                       // Ignore
                     }
 
+                    const snapVal = (v: number, snapStep: number | null) =>
+                      snapStep ? Math.round(v / snapStep) * snapStep : Math.round(v);
+
                     const handleMove = (ev: PointerEvent) => {
                       const pt = computeCanvasPoint(ev.clientX, ev.clientY);
-                      const rawPct = isVertical
-                        ? ((pt.y - h.box.y) / Math.max(1, h.box.height)) * 100
-                        : ((pt.x - h.box.x) / Math.max(1, h.box.width)) * 100;
+                      const snapStep = ev.shiftKey ? 5 : null;
                       const st = useSceneStore.getState();
                       const curEnt = st.entities[selEnt.id];
                       if (!curEnt) return;
@@ -1942,24 +2021,70 @@ export function Scene({ onOpenCreateModal }: SceneProps) {
                         curEnt,
                         curEnt.states[curEnt.currentStateId]
                       ).find((b): b is DrivenAnimationBehaviorConfig => b.id === drivenBeh.id);
-                      const curRange = normalizeTraverseRangePct(
+                      const curZone = normalizeCollisionZoneSpec(
                         h.role === 'self'
                           ? curBeh?.traverseSelfStartPct
                           : curBeh?.traverseTargetStartPct,
                         h.role === 'self'
                           ? curBeh?.traverseSelfEndPct
-                          : curBeh?.traverseTargetEndPct
+                          : curBeh?.traverseTargetEndPct,
+                        h.role === 'self'
+                          ? curBeh?.traverseSelfCrossOffsetPct
+                          : curBeh?.traverseTargetCrossOffsetPct
                       );
 
+                      if (h.edge === 'move') {
+                        const dx = pt.x - startCanvasPt.x;
+                        const dy = pt.y - startCanvasPt.y;
+                        const w = Math.max(1, h.box.width);
+                        const ht = Math.max(1, h.box.height);
+                        const dPrimary = isVertical ? (dy / ht) * 100 : (dx / w) * 100;
+                        const dCross = isVertical ? (dx / w) * 100 : (dy / ht) * 100;
+                        const span = Math.max(1, initZone.endPct - initZone.startPct);
+                        const nextStart = Math.max(
+                          -400,
+                          Math.min(500 - span, snapVal(initZone.startPct + dPrimary, snapStep))
+                        );
+                        const nextEnd = nextStart + span;
+                        const nextCross = Math.max(
+                          -400,
+                          Math.min(400, snapVal(initZone.crossOffsetPct + dCross, snapStep))
+                        );
+                        applyTraversePatch(
+                          h.role === 'self'
+                            ? {
+                                traverseSelfStartPct: nextStart,
+                                traverseSelfEndPct: nextEnd,
+                                traverseSelfCrossOffsetPct: nextCross,
+                              }
+                            : {
+                                traverseTargetStartPct: nextStart,
+                                traverseTargetEndPct: nextEnd,
+                                traverseTargetCrossOffsetPct: nextCross,
+                              }
+                        );
+                        return;
+                      }
+
+                      const rawPct = isVertical
+                        ? ((pt.y - h.box.y) / Math.max(1, h.box.height)) * 100
+                        : ((pt.x - h.box.x) / Math.max(1, h.box.width)) * 100;
+
                       if (h.edge === 'start') {
-                        const nextStart = Math.max(0, Math.min(curRange.endPct - 1, Math.round(rawPct)));
+                        const nextStart = Math.max(
+                          -400,
+                          Math.min(curZone.endPct - 1, snapVal(rawPct, snapStep))
+                        );
                         applyTraversePatch(
                           h.role === 'self'
                             ? { traverseSelfStartPct: nextStart }
                             : { traverseTargetStartPct: nextStart }
                         );
                       } else {
-                        const nextEnd = Math.min(100, Math.max(curRange.startPct + 1, Math.round(rawPct)));
+                        const nextEnd = Math.min(
+                          500,
+                          Math.max(curZone.startPct + 1, snapVal(rawPct, snapStep))
+                        );
                         applyTraversePatch(
                           h.role === 'self'
                             ? { traverseSelfEndPct: nextEnd }
@@ -1990,14 +2115,31 @@ export function Scene({ onOpenCreateModal }: SceneProps) {
                     touchAction: 'none',
                   }}
                   className={`absolute -translate-x-1/2 -translate-y-1/2 z-[49] w-6 h-6 flex items-center justify-center pointer-events-auto ${
-                    isVertical ? 'cursor-ns-resize' : 'cursor-ew-resize'
+                    h.edge === 'move'
+                      ? 'cursor-move'
+                      : isVertical
+                      ? 'cursor-ns-resize'
+                      : 'cursor-ew-resize'
                   } ${draggingTraverseHandle === h.key ? 'scale-125' : 'hover:scale-110'} transition-transform`}
                 >
-                  <span
-                    className={`${
-                      isVertical ? 'w-4 h-2' : 'w-2 h-4'
-                    } rounded-full ${h.colorCls} border border-white shadow-md`}
-                  />
+                  {h.edge === 'move' ? (
+                    <span
+                      className={`w-3.5 h-3.5 rounded-full ${h.colorCls} border-2 border-white shadow-md flex items-center justify-center`}
+                    >
+                      <span className="w-1 h-1 rounded-full bg-white" />
+                    </span>
+                  ) : (
+                    <span
+                      className={`${
+                        isVertical ? 'w-4 h-2' : 'w-2 h-4'
+                      } rounded-full ${h.colorCls} border border-white shadow-md`}
+                    />
+                  )}
+                  {draggingTraverseHandle === h.key && (
+                    <span className="absolute -top-6 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-slate-900/90 text-white text-[9px] font-mono font-bold whitespace-nowrap shadow pointer-events-none">
+                      {h.readout}
+                    </span>
+                  )}
                 </div>
               ));
             })()}
