@@ -4,6 +4,7 @@ import {
   EvaluatedLayerPose,
   transformVectorPathByPose,
 } from '../../utils/physics/advancedTimelineSolver';
+import { sanitizeSvgPathForWebKit } from '../../utils/vectorDrawing';
 
 interface LayeredSvgPathsProps {
   paths: VectorPath[];
@@ -65,12 +66,13 @@ export const LayeredSvgPaths: React.FC<LayeredSvgPathsProps> = ({
               return (
                 <path
                   key={p.id}
-                  d={p.d}
+                  d={sanitizeSvgPathForWebKit(p.d)}
                   stroke={effectiveStroke}
                   strokeWidth={effectiveStrokeWidth}
                   fill={effectiveFill}
                   strokeLinecap="round"
                   strokeLinejoin="round"
+                  shapeRendering="geometricPrecision"
                 />
               );
             })}

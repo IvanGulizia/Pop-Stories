@@ -36,6 +36,7 @@ import {
   sampleParticleRange,
   syncCustomParticlePresets,
 } from '../utils/particleSystem';
+import { sanitizeSvgPathForWebKit } from '../utils/vectorDrawing';
 import {
   DrawingCanvas,
   DrawingCanvasActionsHandle,
@@ -1484,7 +1485,7 @@ export function ParticleEditorModal({
                               {preset.vectorPaths.map((p) => (
                                 <path
                                   key={p.id}
-                                  d={p.d}
+                                  d={sanitizeSvgPathForWebKit(p.d)}
                                   stroke={p.stroke}
                                   strokeWidth={p.strokeWidth}
                                   fill={p.fill || 'none'}

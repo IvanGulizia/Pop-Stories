@@ -365,4 +365,187 @@ describe('Stroke Morphing (Prosopopus-style vector interpolation)', () => {
     expect(evalMid['layer-worm'].morphInterpolationMode).toBe('curve_length');
     expect(polyLen(evalMid['layer-worm'].morphedPaths?.[0].points || [])).toBeCloseTo(150, 0);
   });
+
+  it('preserves sharp corners cleanly across keyframes (t=0.02, 0.5, 0.98) for rectangles, polygons, and angular freehand strokes without rounding pops', () => {
+    // 1. Rectangle (cornerRadius 0) -> deformed trapezoid (mix freehand/rect/fill_bucket)
+    const rectA: VectorPath = {
+      id: 'rect-a',
+      type: 'rectangle',
+      d: 'M 20 20 h 80 v 60 h -80 Z',
+      rect: { x: 20, y: 20, width: 80, height: 60, cornerRadius: 0 },
+      stroke: '#111827',
+      strokeWidth: 4,
+      fill: 'none',
+    };
+    const polyB: VectorPath = {
+      id: 'poly-b',
+      type: 'freehand',
+      d: 'M 20 20 L 140 20 L 120 120 L 40 120 Z',
+      points: [
+        { x: 20, y: 20 },
+        { x: 140, y: 20 },
+        { x: 120, y: 120 },
+        { x: 40, y: 120 },
+      ],
+      stroke: '#111827',
+      strokeWidth: 4,
+      fill: 'none',
+    };
+
+    for (const t of [0.02, 0.5, 0.98]) {
+      const mid = interpolateMorphPaths([rectA], [polyB], t);
+      expect(mid).toHaveLength(1);
+      // Should emit sharp L commands rather than smoothing every vertex into Q curves
+      expect(mid[0].d).not.toContain('Q ');
+      expect(mid[0].d).toContain('L ');
+      expect(mid[0].d.endsWith('Z')).toBe(true);
+    }
+
+    // 2. Open zigzag freehand (L-junctions) -> open zigzag freehand at different angle
+    const zigA: VectorPath = {
+      id: 'zig-a',
+      type: 'freehand',
+      d: 'M 20 100 L 80 40 L 140 100',
+      points: [
+        { x: 20, y: 100 },
+        { x: 80, y: 40 },
+        { x: 140, y: 100 },
+      ],
+      stroke: '#000000',
+      strokeWidth: 4,
+      fill: 'none',
+    };
+    const zigB: VectorPath = {
+      id: 'zig-b',
+      type: 'freehand',
+      d: 'M 20 100 L 100 20 L 160 120',
+      points: [
+        { x: 20, y: 100 },
+        { x: 100, y: 20 },
+        { x: 160, y: 120 },
+      ],
+      stroke: '#000000',
+      strokeWidth: 4,
+      fill: 'none',
+    };
+
+    const zigMid = interpolateMorphPaths([zigA], [zigB], 0.5);
+    expect(zigMid[0].d).not.toContain('Q ');
+    // Exact interpolated apex (90, 30) must be hit in points without chamfering
+    const hasExactApex = (zigMid[0].points || []).some(
+      (pt) => Math.abs(pt.x - 90) < 0.2 && Math.abs(pt.y - 30) < 0.2
+    );
+    expect(hasExactApex).toBe(true);
+
+    // 3. Circles must remain smooth (no false-positive sharp corners)
+    const circA: VectorPath = {
+      id: 'circ-a',
+      type: 'circle',
+      d: '',
+      circle: { cx: 80, cy: 80, r: 25 },
+      stroke: '#000000',
+      strokeWidth: 4,
+      fill: 'none',
+    };
+    const circB: VectorPath = {
+      id: 'circ-b',
+      type: 'circle',
+      d: '',
+      circle: { cx: 120, cy: 100, r: 40 },
+      stroke: '#000000',
+      strokeWidth: 4,
+      fill: 'none',
+    };
+    const circMid = interpolateMorphPaths([circA], [circB], 0.5);
+    const qMatches = circMid[0].d.match(/Q /g) || [];
+    expect(qMatches.length).toBeGreaterThanOrEqual(20);
+  });
+
+  it('resolves auto-morph drawing context intuitively across t=0, t>0, and autoKey states', async () => {
+    const { resolveDrawingMorphContext } = await import('../utils/physics/advancedTimelineSolver');
+
+    const poseNoMorph = {
+      x: 0,
+      y: 0,
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+      pivot: { x: 0.5, y: 0.5 },
+      opacity: 1,
+      overrideStrokeColor: false,
+      overrideFillColor: false,
+      strokeWidthScale: 1,
+      hasKeyframes: false,
+    };
+
+    // At t=0 with no morph keyframes yet -> edits base layer directly
+    expect(
+      resolveDrawingMorphContext({
+        isAdvancedTimelineMode: true,
+        isMorphRedrawMode: false,
+        autoKeyEnabled: true,
+        playheadTimeSec: 0,
+        hasCommitHandler: true,
+        activePose: poseNoMorph,
+      })
+    ).toEqual({
+      isAutoMorphDrawMode: false,
+      isMorphPathEditingMode: false,
+      activeLayerHasAnyMorph: false,
+      hasExactMorphKey: false,
+    });
+
+    // At t > 0 with autoKey ON -> drawing tools automatically target morph keyframe
+    expect(
+      resolveDrawingMorphContext({
+        isAdvancedTimelineMode: true,
+        isMorphRedrawMode: false,
+        autoKeyEnabled: true,
+        playheadTimeSec: 0.75,
+        hasCommitHandler: true,
+        activePose: poseNoMorph,
+      })
+    ).toEqual({
+      isAutoMorphDrawMode: true,
+      isMorphPathEditingMode: false,
+      activeLayerHasAnyMorph: false,
+      hasExactMorphKey: false,
+    });
+
+    // At t=0 once track already has morph keyframes -> edits t=0 morph key seamlessly
+    const poseWithMorph = {
+      ...poseNoMorph,
+      hasKeyframes: true,
+      hasMorphKeyframe: true,
+      morphedPaths: [makeLine('m0', 10, 10, 50, 50)],
+    };
+    expect(
+      resolveDrawingMorphContext({
+        isAdvancedTimelineMode: true,
+        isMorphRedrawMode: false,
+        autoKeyEnabled: true,
+        playheadTimeSec: 0,
+        hasCommitHandler: true,
+        activePose: poseWithMorph,
+      })
+    ).toEqual({
+      isAutoMorphDrawMode: true,
+      isMorphPathEditingMode: true,
+      activeLayerHasAnyMorph: true,
+      hasExactMorphKey: true,
+    });
+
+    // At t > 0 with autoKey OFF and no exact morph key -> stays off unless manual redraw mode
+    expect(
+      resolveDrawingMorphContext({
+        isAdvancedTimelineMode: true,
+        isMorphRedrawMode: false,
+        autoKeyEnabled: false,
+        playheadTimeSec: 0.5,
+        hasCommitHandler: true,
+        activePose: { ...poseWithMorph, hasMorphKeyframe: false },
+      }).isAutoMorphDrawMode
+    ).toBe(false);
+  });
 });
+

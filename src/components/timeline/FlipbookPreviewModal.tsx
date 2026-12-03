@@ -1,5 +1,6 @@
 import { Film, Pause } from 'lucide-react';
 import { AnimationFrame } from '../../types';
+import { sanitizeSvgPathForWebKit } from '../../utils/vectorDrawing';
 
 export function renderFrameThumbnailSvg(frame: AnimationFrame) {
   const paths = frame.vectorPaths || [];
@@ -15,7 +16,7 @@ export function renderFrameThumbnailSvg(frame: AnimationFrame) {
         paths.map((p) => (
           <path
             key={p.id}
-            d={p.d}
+            d={sanitizeSvgPathForWebKit(p.d)}
             stroke={p.stroke}
             strokeWidth={p.strokeWidth}
             fill={p.fill || 'none'}
@@ -38,7 +39,7 @@ export function renderFrameThumbnailSvg(frame: AnimationFrame) {
                 {layerPaths.map((p) => (
                   <path
                     key={p.id}
-                    d={p.d}
+                    d={sanitizeSvgPathForWebKit(p.d)}
                     stroke={p.stroke}
                     strokeWidth={p.strokeWidth}
                     fill={p.fill || 'none'}

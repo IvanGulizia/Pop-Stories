@@ -64,6 +64,282 @@ export function generateLinePath(a: VectorPoint, b: VectorPoint): string {
   return `M ${a.x} ${a.y} L ${b.x} ${b.y}`;
 }
 
+const WEBKIT_PATH_CACHE = new Map<string, string>();
+const WEBKIT_PATH_CACHE_MAX = 4000;
+
+type SanitizedSegment =
+  | { kind: 'M'; x: number; y: number }
+  | { kind: 'L'; x: number; y: number }
+  | { kind: 'Q'; cx: number; cy: number; x: number; y: number }
+  | { kind: 'C'; c1x: number; c1y: number; c2x: number; c2y: number; x: number; y: number }
+  | { kind: 'A'; raw: string }
+  | { kind: 'Z' };
+
+/**
+ * Nettoie une chaîne SVG `d` pour éliminer les segments quadratiques (`Q`/`T`)
+ * colinéaires ou à tangente nulle qui déclenchent le bug de découpe/trous
+ * du rasterizer CoreGraphics / WebKit sur iPadOS (Safari et Chrome iOS).
+ * - Remplace les `Q` plats/colinéaires par des segments `L` géométriquement équivalents
+ *   (en conservant l'extremum en cas de rebroussement à 180°).
+ * - Fusionne les segments `L` colinéaires consécutifs allant dans le même sens.
+ * - Préserve intactes les vraies courbes `Q`, `C`, `A` ainsi que les points isolés (`M x y L x y`).
+ */
+export function sanitizeSvgPathForWebKit(d: string): string {
+  if (!d || !/[qQtT]/.test(d)) return d;
+
+  const cached = WEBKIT_PATH_CACHE.get(d);
+  if (cached !== undefined) return cached;
+
+  const tokens = d.match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/g);
+  if (!tokens || tokens.length === 0) return d;
+
+  const segs: SanitizedSegment[] = [];
+  let idx = 0;
+  let cmd = '';
+  let curX = 0;
+  let curY = 0;
+  let startX = 0;
+  let startY = 0;
+  let prevCtrlX = 0;
+  let prevCtrlY = 0;
+  let prevCmd = '';
+
+  const isNum = (tok?: string) => Boolean(tok && /^[-.\d]/.test(tok));
+  const nextNum = () => {
+    const v = parseFloat(tokens[idx++]);
+    return Number.isFinite(v) ? v : 0;
+  };
+  const fmt = (n: number) => `${Math.round(n * 1000) / 1000}`;
+
+  const getSegmentEndpoint = (seg: SanitizedSegment): { x: number; y: number } | null => {
+    if (seg.kind === 'Z' || seg.kind === 'A') return null;
+    return { x: seg.x, y: seg.y };
+  };
+
+  const pushLine = (lx: number, ly: number) => {
+    const last = segs[segs.length - 1];
+    if (last && last.kind === 'L') {
+      if (Math.hypot(lx - last.x, ly - last.y) <= 1e-4) {
+        return;
+      }
+      const prevSeg = segs.length >= 2 ? segs[segs.length - 2] : undefined;
+      const anchor = prevSeg ? getSegmentEndpoint(prevSeg) : null;
+      if (anchor) {
+        const abx = last.x - anchor.x;
+        const aby = last.y - anchor.y;
+        const bcx = lx - last.x;
+        const bcy = ly - last.y;
+        const lenAB = Math.hypot(abx, aby);
+        const lenBC = Math.hypot(bcx, bcy);
+        if (lenAB > 1e-4 && lenBC > 1e-4) {
+          const dot = abx * bcx + aby * bcy;
+          const cross = Math.abs(abx * bcy - aby * bcx);
+          const perpErr = cross / Math.max(lenAB, lenBC);
+          if (dot > 0 && perpErr <= 0.01) {
+            last.x = lx;
+            last.y = ly;
+            return;
+          }
+        }
+      }
+    }
+    segs.push({ kind: 'L', x: lx, y: ly });
+  };
+
+  const pushQuad = (qx: number, qy: number, ex: number, ey: number) => {
+    const dx = ex - curX;
+    const dy = ey - curY;
+    const chordLen = Math.hypot(dx, dy);
+    const d1x = qx - curX;
+    const d1y = qy - curY;
+    const d1Len = Math.hypot(d1x, d1y);
+    const d2Len = Math.hypot(ex - qx, ey - qy);
+
+    // Tangente nulle au départ ou à l'arrivée : équivalent géométrique exact à un segment L
+    if (d1Len <= 1e-4 || d2Len <= 1e-4) {
+      pushLine(ex, ey);
+      return;
+    }
+
+    // Rebroussement avec extrémités quasi-confondues
+    if (chordLen <= 1e-4) {
+      if (d1Len > 0.02) {
+        pushLine((curX + qx) * 0.5, (curY + qy) * 0.5);
+      }
+      pushLine(ex, ey);
+      return;
+    }
+
+    const cross = Math.abs(d1x * dy - d1y * dx);
+    const perpDist = cross / chordLen;
+
+    // Segment quadratique colinéaire (origine des fentes verticales/horizontales sur WebKit/CoreGraphics)
+    if (perpDist <= 0.02) {
+      const proj = (d1x * dx + d1y * dy) / chordLen;
+      if (proj >= -1e-4 && proj <= chordLen + 1e-4) {
+        pushLine(ex, ey);
+        return;
+      }
+      // Rebroussement colinéaire à 180° : préserver l'extremum exact de la courbe quadratique
+      const denom = chordLen - 2 * proj;
+      const tStar = Math.abs(denom) > 1e-6 ? -proj / denom : -1;
+      if (tStar > 0.01 && tStar < 0.99) {
+        const omt = 1 - tStar;
+        const mx = omt * omt * curX + 2 * omt * tStar * qx + tStar * tStar * ex;
+        const my = omt * omt * curY + 2 * omt * tStar * qy + tStar * tStar * ey;
+        pushLine(mx, my);
+      }
+      pushLine(ex, ey);
+      return;
+    }
+
+    segs.push({ kind: 'Q', cx: qx, cy: qy, x: ex, y: ey });
+  };
+
+  while (idx < tokens.length) {
+    if (!isNum(tokens[idx])) {
+      cmd = tokens[idx++];
+      if (cmd === 'Z' || cmd === 'z') {
+        segs.push({ kind: 'Z' });
+        curX = startX;
+        curY = startY;
+        prevCmd = cmd;
+        continue;
+      }
+    } else if (cmd === 'M') {
+      cmd = 'L';
+    } else if (cmd === 'm') {
+      cmd = 'l';
+    }
+
+    const isRel = cmd === cmd.toLowerCase();
+    const upper = cmd.toUpperCase();
+
+    if (upper === 'M') {
+      const x = nextNum() + (isRel ? curX : 0);
+      const y = nextNum() + (isRel ? curY : 0);
+      curX = x;
+      curY = y;
+      startX = x;
+      startY = y;
+      segs.push({ kind: 'M', x, y });
+      prevCmd = cmd;
+    } else if (upper === 'L') {
+      const x = nextNum() + (isRel ? curX : 0);
+      const y = nextNum() + (isRel ? curY : 0);
+      pushLine(x, y);
+      curX = x;
+      curY = y;
+      prevCmd = cmd;
+    } else if (upper === 'H') {
+      const x = nextNum() + (isRel ? curX : 0);
+      pushLine(x, curY);
+      curX = x;
+      prevCmd = cmd;
+    } else if (upper === 'V') {
+      const y = nextNum() + (isRel ? curY : 0);
+      pushLine(curX, y);
+      curY = y;
+      prevCmd = cmd;
+    } else if (upper === 'Q') {
+      const cx = nextNum() + (isRel ? curX : 0);
+      const cy = nextNum() + (isRel ? curY : 0);
+      const x = nextNum() + (isRel ? curX : 0);
+      const y = nextNum() + (isRel ? curY : 0);
+      pushQuad(cx, cy, x, y);
+      prevCtrlX = cx;
+      prevCtrlY = cy;
+      curX = x;
+      curY = y;
+      prevCmd = cmd;
+    } else if (upper === 'T') {
+      const prevUpper = prevCmd.toUpperCase();
+      const cx = prevUpper === 'Q' || prevUpper === 'T' ? 2 * curX - prevCtrlX : curX;
+      const cy = prevUpper === 'Q' || prevUpper === 'T' ? 2 * curY - prevCtrlY : curY;
+      const x = nextNum() + (isRel ? curX : 0);
+      const y = nextNum() + (isRel ? curY : 0);
+      pushQuad(cx, cy, x, y);
+      prevCtrlX = cx;
+      prevCtrlY = cy;
+      curX = x;
+      curY = y;
+      prevCmd = cmd;
+    } else if (upper === 'C') {
+      const c1x = nextNum() + (isRel ? curX : 0);
+      const c1y = nextNum() + (isRel ? curY : 0);
+      const c2x = nextNum() + (isRel ? curX : 0);
+      const c2y = nextNum() + (isRel ? curY : 0);
+      const x = nextNum() + (isRel ? curX : 0);
+      const y = nextNum() + (isRel ? curY : 0);
+      prevCtrlX = c2x;
+      prevCtrlY = c2y;
+      curX = x;
+      curY = y;
+      segs.push({ kind: 'C', c1x, c1y, c2x, c2y, x, y });
+      prevCmd = cmd;
+    } else if (upper === 'S') {
+      const prevUpper = prevCmd.toUpperCase();
+      const c1x = prevUpper === 'C' || prevUpper === 'S' ? 2 * curX - prevCtrlX : curX;
+      const c1y = prevUpper === 'C' || prevUpper === 'S' ? 2 * curY - prevCtrlY : curY;
+      const c2x = nextNum() + (isRel ? curX : 0);
+      const c2y = nextNum() + (isRel ? curY : 0);
+      const x = nextNum() + (isRel ? curX : 0);
+      const y = nextNum() + (isRel ? curY : 0);
+      prevCtrlX = c2x;
+      prevCtrlY = c2y;
+      curX = x;
+      curY = y;
+      segs.push({ kind: 'C', c1x, c1y, c2x, c2y, x, y });
+      prevCmd = cmd;
+    } else if (upper === 'A') {
+      const rx = nextNum();
+      const ry = nextNum();
+      const angle = nextNum();
+      const largeArc = nextNum();
+      const sweep = nextNum();
+      const x = nextNum() + (isRel ? curX : 0);
+      const y = nextNum() + (isRel ? curY : 0);
+      curX = x;
+      curY = y;
+      segs.push({
+        kind: 'A',
+        raw: `A ${fmt(rx)} ${fmt(ry)} ${fmt(angle)} ${Math.round(largeArc)} ${Math.round(sweep)} ${fmt(x)} ${fmt(y)}`,
+      });
+      prevCmd = cmd;
+    } else {
+      return d;
+    }
+  }
+
+  const out = segs
+    .map((seg) => {
+      switch (seg.kind) {
+        case 'M':
+          return `M ${fmt(seg.x)} ${fmt(seg.y)}`;
+        case 'L':
+          return `L ${fmt(seg.x)} ${fmt(seg.y)}`;
+        case 'Q':
+          return `Q ${fmt(seg.cx)} ${fmt(seg.cy)}, ${fmt(seg.x)} ${fmt(seg.y)}`;
+        case 'C':
+          return `C ${fmt(seg.c1x)} ${fmt(seg.c1y)} ${fmt(seg.c2x)} ${fmt(seg.c2y)} ${fmt(seg.x)} ${fmt(seg.y)}`;
+        case 'A':
+          return seg.raw;
+        case 'Z':
+          return 'Z';
+      }
+    })
+    .join(' ');
+
+  if (WEBKIT_PATH_CACHE.size >= WEBKIT_PATH_CACHE_MAX) {
+    const firstKey = WEBKIT_PATH_CACHE.keys().next().value;
+    if (firstKey !== undefined) {
+      WEBKIT_PATH_CACHE.delete(firstKey);
+    }
+  }
+  WEBKIT_PATH_CACHE.set(d, out);
+  return out;
+}
+
 /**
  * Convertit un tableau de points en courbe lissée quadratique.
  */
@@ -91,10 +367,13 @@ export function pointsToSmoothPath(points: VectorPoint[], isClosed = false): str
       path += ` Q ${curr.x} ${curr.y}, ${midX} ${midY}`;
     }
     path += ' Z';
-    return path;
+    return sanitizeSvgPathForWebKit(path);
   }
   let path = `M ${points[0].x} ${points[0].y}`;
-  for (let i = 1; i < points.length; i++) {
+  const firstMidX = (points[1].x + points[0].x) / 2;
+  const firstMidY = (points[1].y + points[0].y) / 2;
+  path += ` L ${firstMidX} ${firstMidY}`;
+  for (let i = 2; i < points.length; i++) {
     const xc = (points[i].x + points[i - 1].x) / 2;
     const yc = (points[i].y + points[i - 1].y) / 2;
     path += ` Q ${points[i - 1].x} ${points[i - 1].y}, ${xc} ${yc}`;
@@ -103,7 +382,7 @@ export function pointsToSmoothPath(points: VectorPoint[], isClosed = false): str
   if (isClosed) {
     path += ' Z';
   }
-  return path;
+  return sanitizeSvgPathForWebKit(path);
 }
 
 /**
@@ -119,6 +398,150 @@ export function pointsToPolylinePath(points: VectorPoint[], isClosed = false): s
     path += ' Z';
   }
   return path;
+}
+
+/**
+ * Construit un chemin SVG hybride capable de préserver des sommets anguleux nets (`L`)
+ * tout en lissant les tronçons courbes (`Q`), avec transition continue selon `cornerWeights[i] ∈ [0, 1]`.
+ */
+export function pointsToHybridMorphPath(
+  points: VectorPoint[],
+  cornerWeights: number[],
+  isClosed = false
+): string {
+  if (points.length === 0) return '';
+  if (points.length === 1) {
+    return `M ${points[0].x} ${points[0].y} L ${points[0].x + 0.1} ${points[0].y + 0.1}`;
+  }
+  if (!cornerWeights || cornerWeights.length !== points.length) {
+    return pointsToSmoothPath(points, isClosed);
+  }
+
+  let hasAnyCorner = false;
+  let allHardCorners = true;
+  for (let i = 0; i < cornerWeights.length; i++) {
+    const w = cornerWeights[i];
+    if (w > 0.02) hasAnyCorner = true;
+    if (w < 0.98) allHardCorners = false;
+  }
+
+  if (!hasAnyCorner) {
+    return pointsToSmoothPath(points, isClosed);
+  }
+  if (allHardCorners) {
+    return pointsToPolylinePath(points, isClosed);
+  }
+
+  const rnd = (n: number) => Math.round(n * 100) / 100;
+  const lerpPt = (a: VectorPoint, b: VectorPoint, t: number): VectorPoint => ({
+    x: rnd(a.x + (b.x - a.x) * t),
+    y: rnd(a.y + (b.y - a.y) * t),
+  });
+
+  if (isClosed && points.length >= 3) {
+    const lastPt = points[points.length - 1];
+    const firstPt = points[0];
+    const trimClosingDup =
+      Math.hypot(lastPt.x - firstPt.x, lastPt.y - firstPt.y) <= 0.5 && points.length > 3;
+    const loopPts = trimClosingDup ? points.slice(0, -1) : points;
+    const loopWeights = trimClosingDup
+      ? cornerWeights.slice(0, -1).map((w, idx) =>
+          idx === 0 ? Math.max(w, cornerWeights[cornerWeights.length - 1]) : w
+        )
+      : cornerWeights;
+
+    const n = loopPts.length;
+    const mids: VectorPoint[] = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = loopPts[i];
+      const b = loopPts[(i + 1) % n];
+      mids[i] = { x: rnd((a.x + b.x) / 2), y: rnd((a.y + b.y) / 2) };
+    }
+
+    const entries: VectorPoint[] = new Array(n);
+    const exits: VectorPoint[] = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const p = loopPts[i];
+      const s = Math.max(0, Math.min(1, loopWeights[i] ?? 0));
+      const prevMid = mids[(i - 1 + n) % n];
+      const nextMid = mids[i];
+      if (s >= 0.98) {
+        entries[i] = { x: rnd(p.x), y: rnd(p.y) };
+        exits[i] = { x: rnd(p.x), y: rnd(p.y) };
+      } else if (s <= 0.02) {
+        entries[i] = prevMid;
+        exits[i] = nextMid;
+      } else {
+        entries[i] = lerpPt(prevMid, p, s);
+        exits[i] = lerpPt(nextMid, p, s);
+      }
+    }
+
+    let cur = entries[0];
+    let path = `M ${cur.x} ${cur.y}`;
+    for (let i = 0; i < n; i++) {
+      const s = Math.max(0, Math.min(1, loopWeights[i] ?? 0));
+      const en = entries[i];
+      const ex = exits[i];
+      if (Math.hypot(en.x - cur.x, en.y - cur.y) > 0.01) {
+        path += ` L ${en.x} ${en.y}`;
+        cur = en;
+      }
+      if (s < 0.98) {
+        const ctrl = loopPts[i];
+        path += ` Q ${rnd(ctrl.x)} ${rnd(ctrl.y)}, ${ex.x} ${ex.y}`;
+        cur = ex;
+      }
+    }
+    path += ' Z';
+    return sanitizeSvgPathForWebKit(path);
+  }
+
+  let cur: VectorPoint = { x: rnd(points[0].x), y: rnd(points[0].y) };
+  let path = `M ${cur.x} ${cur.y}`;
+  for (let i = 1; i < points.length - 1; i++) {
+    const p = points[i];
+    const prevMid: VectorPoint = {
+      x: rnd((points[i - 1].x + p.x) / 2),
+      y: rnd((points[i - 1].y + p.y) / 2),
+    };
+    const nextMid: VectorPoint = {
+      x: rnd((p.x + points[i + 1].x) / 2),
+      y: rnd((p.y + points[i + 1].y) / 2),
+    };
+    const s = Math.max(0, Math.min(1, cornerWeights[i] ?? 0));
+    if (s >= 0.98) {
+      const pt = { x: rnd(p.x), y: rnd(p.y) };
+      if (Math.hypot(pt.x - cur.x, pt.y - cur.y) > 0.01) {
+        path += ` L ${pt.x} ${pt.y}`;
+        cur = pt;
+      }
+    } else if (s <= 0.02) {
+      if (Math.hypot(prevMid.x - cur.x, prevMid.y - cur.y) > 0.01) {
+        path += ` L ${prevMid.x} ${prevMid.y}`;
+        cur = prevMid;
+      }
+      path += ` Q ${rnd(p.x)} ${rnd(p.y)}, ${nextMid.x} ${nextMid.y}`;
+      cur = nextMid;
+    } else {
+      const en = lerpPt(prevMid, p, s);
+      const ex = lerpPt(nextMid, p, s);
+      if (Math.hypot(en.x - cur.x, en.y - cur.y) > 0.01) {
+        path += ` L ${en.x} ${en.y}`;
+        cur = en;
+      }
+      path += ` Q ${rnd(p.x)} ${rnd(p.y)}, ${ex.x} ${ex.y}`;
+      cur = ex;
+    }
+  }
+  const last = { x: rnd(points[points.length - 1].x), y: rnd(points[points.length - 1].y) };
+  if (Math.hypot(last.x - cur.x, last.y - cur.y) > 0.01) {
+    path += ` L ${last.x} ${last.y}`;
+  }
+  if (isClosed) {
+    path += ' Z';
+  }
+  return sanitizeSvgPathForWebKit(path);
 }
 
 /**

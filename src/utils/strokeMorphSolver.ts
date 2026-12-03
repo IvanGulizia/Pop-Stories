@@ -3,16 +3,19 @@ import {
   generateEllipseCubicPath,
   generateLinePath,
   generateRoundedRectQuadraticPath,
+  pointsToHybridMorphPath,
   pointsToPolylinePath,
-  pointsToSmoothPath,
   transformSvgPathD,
 } from './vectorDrawing';
 
-export const DEFAULT_MORPH_SAMPLE_COUNT = 48;
+export const DEFAULT_MORPH_SAMPLE_COUNT = 64;
 export type MorphInterpolationMode = 'linear' | 'curve_length';
 
 interface NormalizedSubpath {
   points: VectorPoint[];
+  cornerWeights: number[];
+  rawPoints: VectorPoint[];
+  rawCorners: number[];
   isClosed: boolean;
   isFillOnly: boolean;
   centroid: VectorPoint;
@@ -25,6 +28,8 @@ interface PreparedMorphPair {
   dstPath?: VectorPath;
   srcPts: VectorPoint[];
   dstPts: VectorPoint[];
+  srcCornerWeights: number[];
+  dstCornerWeights: number[];
   isClosed: boolean;
   preferPolyline: boolean;
   preserveFillType: boolean;
@@ -137,12 +142,92 @@ function evalCubic(
   };
 }
 
-/**
- * Convertit n'importe quel VectorPath (d SVG absolu/relatif, rect, circle, polyline, freehand)
- * en une liste dense de points 2D dans l'ordre du tracé.
- */
-export function flattenVectorPathPoints(path: VectorPath): {
+const STRUCTURAL_CORNER_COS_THRESHOLD = 0.927; // ~22 deg
+
+function isSharpTurnVec(v1: VectorPoint, v2: VectorPoint, cosThreshold = STRUCTURAL_CORNER_COS_THRESHOLD): boolean {
+  const len1 = Math.hypot(v1.x, v1.y);
+  const len2 = Math.hypot(v2.x, v2.y);
+  if (len1 <= 1e-4 || len2 <= 1e-4) return false;
+  const cos = (v1.x * v2.x + v1.y * v2.y) / (len1 * len2);
+  return cos < cosThreshold;
+}
+
+function pickNonZeroVec(...candidates: VectorPoint[]): VectorPoint {
+  for (const v of candidates) {
+    if (Math.hypot(v.x, v.y) > 1e-4) return v;
+  }
+  return { x: 0, y: 0 };
+}
+
+function detectLocalizedFreehandCorners(
+  pts: VectorPoint[],
+  existingCorners: boolean[],
+  isClosed: boolean
+): void {
+  const n = pts.length;
+  if (n < 5) return;
+
+  const turnAngles = new Array<number>(n).fill(0);
+  const findNeighbor = (startIdx: number, dir: -1 | 1): VectorPoint | null => {
+    let dist = 0;
+    let prev = pts[startIdx];
+    const maxSteps = Math.min(n - 1, 10);
+    for (let step = 1; step <= maxSteps; step++) {
+      let idx = startIdx + dir * step;
+      if (isClosed) {
+        idx = ((idx % n) + n) % n;
+      } else if (idx < 0 || idx >= n) {
+        return null;
+      }
+      const cur = pts[idx];
+      dist += Math.hypot(cur.x - prev.x, cur.y - prev.y);
+      prev = cur;
+      if (dist >= 3.2) return cur;
+    }
+    return null;
+  };
+
+  for (let i = isClosed ? 0 : 1; i < (isClosed ? n : n - 1); i++) {
+    const pBack = findNeighbor(i, -1);
+    const pFwd = findNeighbor(i, 1);
+    if (!pBack || !pFwd) continue;
+    const v1 = { x: pts[i].x - pBack.x, y: pts[i].y - pBack.y };
+    const v2 = { x: pFwd.x - pts[i].x, y: pFwd.y - pts[i].y };
+    const l1 = Math.hypot(v1.x, v1.y);
+    const l2 = Math.hypot(v2.x, v2.y);
+    if (l1 <= 1e-4 || l2 <= 1e-4 || l1 + l2 > 28) continue;
+    const cos = Math.max(-1, Math.min(1, (v1.x * v2.x + v1.y * v2.y) / (l1 * l2)));
+    turnAngles[i] = Math.acos(cos);
+  }
+
+  // Isoler uniquement les pics locaux bien plus marqués que les voisins (jamais les cercles uniformes)
+  const minPeakRad = (48 * Math.PI) / 180;
+  for (let i = isClosed ? 0 : 1; i < (isClosed ? n : n - 1); i++) {
+    const a = turnAngles[i];
+    if (a < minPeakRad) continue;
+    const prevIdx = isClosed ? (i - 3 + n) % n : Math.max(0, i - 3);
+    const nextIdx = isClosed ? (i + 3) % n : Math.min(n - 1, i + 3);
+    const baseline = (turnAngles[prevIdx] + turnAngles[nextIdx]) * 0.5;
+    if (a < baseline * 2.1 && baseline > 0.32) continue;
+
+    let isLocalMax = true;
+    for (let off = -2; off <= 2; off++) {
+      if (off === 0) continue;
+      const nb = isClosed ? (i + off + n) % n : i + off;
+      if (nb >= 0 && nb < n && turnAngles[nb] > a + 1e-4) {
+        isLocalMax = false;
+        break;
+      }
+    }
+    if (isLocalMax) {
+      existingCorners[i] = true;
+    }
+  }
+}
+
+export function flattenVectorPathWithCorners(path: VectorPath): {
   points: VectorPoint[];
+  cornerIndices: number[];
   isClosed: boolean;
 } {
   let rawD = path.d || '';
@@ -152,17 +237,41 @@ export function flattenVectorPathPoints(path: VectorPath): {
     rawD = generateEllipseCubicPath(path.circle.cx, path.circle.cy, path.circle.r, path.circle.r);
   }
 
-  // Normaliser en commandes absolues M, L, Q, C, Z
   const normalizedD = rawD ? transformSvgPathD(rawD, (pt) => pt) : '';
   if (normalizedD) {
     const tokens = normalizedD.match(/[MLQCZ]|-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/g);
     if (tokens && tokens.length > 0) {
       const pts: VectorPoint[] = [];
+      const cornerMask: boolean[] = [];
       let idx = 0;
       let cur: VectorPoint = { x: 0, y: 0 };
       let start: VectorPoint = { x: 0, y: 0 };
       let isClosed = false;
+      let firstOutTan: VectorPoint | null = null;
+      let lastInTan: VectorPoint | null = null;
+      let lastJoinIdx = -1;
       const nextNum = () => parseFloat(tokens[idx++]);
+
+      const recordSegment = (
+        segPts: VectorPoint[],
+        inTan: VectorPoint,
+        outTan: VectorPoint
+      ) => {
+        if (lastJoinIdx >= 0 && lastInTan && isSharpTurnVec(lastInTan, inTan)) {
+          cornerMask[lastJoinIdx] = true;
+        }
+        if (!firstOutTan && Math.hypot(inTan.x, inTan.y) > 1e-4) {
+          firstOutTan = inTan;
+        }
+        for (const sp of segPts) {
+          pts.push(sp);
+          cornerMask.push(false);
+        }
+        if (Math.hypot(outTan.x, outTan.y) > 1e-4) {
+          lastInTan = outTan;
+        }
+        lastJoinIdx = pts.length - 1;
+      };
 
       while (idx < tokens.length) {
         const cmd = tokens[idx++];
@@ -170,50 +279,123 @@ export function flattenVectorPathPoints(path: VectorPath): {
           cur = { x: nextNum(), y: nextNum() };
           start = cur;
           pts.push(cur);
+          cornerMask.push(false);
+          lastJoinIdx = pts.length - 1;
+          firstOutTan = null;
+          lastInTan = null;
         } else if (cmd === 'L') {
           const next = { x: nextNum(), y: nextNum() };
-          pts.push(next);
+          const tan = { x: next.x - cur.x, y: next.y - cur.y };
+          recordSegment([next], tan, tan);
           cur = next;
         } else if (cmd === 'Q') {
           const c = { x: nextNum(), y: nextNum() };
           const end = { x: nextNum(), y: nextNum() };
           const steps = 6;
+          const segPts: VectorPoint[] = [];
           for (let s = 1; s <= steps; s++) {
-            pts.push(evalQuad(cur, c, end, s / steps));
+            segPts.push(evalQuad(cur, c, end, s / steps));
           }
+          const inTan = pickNonZeroVec(
+            { x: c.x - cur.x, y: c.y - cur.y },
+            { x: end.x - cur.x, y: end.y - cur.y }
+          );
+          const outTan = pickNonZeroVec(
+            { x: end.x - c.x, y: end.y - c.y },
+            { x: end.x - cur.x, y: end.y - cur.y }
+          );
+          recordSegment(segPts, inTan, outTan);
           cur = end;
         } else if (cmd === 'C') {
           const c1 = { x: nextNum(), y: nextNum() };
           const c2 = { x: nextNum(), y: nextNum() };
           const end = { x: nextNum(), y: nextNum() };
           const steps = 8;
+          const segPts: VectorPoint[] = [];
           for (let s = 1; s <= steps; s++) {
-            pts.push(evalCubic(cur, c1, c2, end, s / steps));
+            segPts.push(evalCubic(cur, c1, c2, end, s / steps));
           }
+          const inTan = pickNonZeroVec(
+            { x: c1.x - cur.x, y: c1.y - cur.y },
+            { x: c2.x - cur.x, y: c2.y - cur.y },
+            { x: end.x - cur.x, y: end.y - cur.y }
+          );
+          const outTan = pickNonZeroVec(
+            { x: end.x - c2.x, y: end.y - c2.y },
+            { x: end.x - c1.x, y: end.y - c1.y },
+            { x: end.x - cur.x, y: end.y - cur.y }
+          );
+          recordSegment(segPts, inTan, outTan);
           cur = end;
         } else if (cmd === 'Z') {
           isClosed = true;
-          if (pts.length > 0 && Math.hypot(cur.x - start.x, cur.y - start.y) > 0.25) {
-            pts.push({ ...start });
+          const closeVec = { x: start.x - cur.x, y: start.y - cur.y };
+          if (pts.length > 0 && Math.hypot(closeVec.x, closeVec.y) > 0.25) {
+            recordSegment([{ ...start }], closeVec, closeVec);
+          }
+          if (pts.length >= 3 && lastInTan && firstOutTan && isSharpTurnVec(lastInTan, firstOutTan)) {
+            cornerMask[0] = true;
+            if (Math.hypot(pts[pts.length - 1].x - pts[0].x, pts[pts.length - 1].y - pts[0].y) <= 0.5) {
+              cornerMask[pts.length - 1] = true;
+            }
           }
           cur = start;
         }
       }
 
       if (pts.length > 0) {
+        const closedFlag = isClosed || Boolean(path.rect || path.circle || path.type === 'fill_bucket');
+        if (path.rect && (path.rect.cornerRadius || 0) <= 0.25) {
+          for (let i = 0; i < pts.length; i++) cornerMask[i] = true;
+        } else if (!path.circle && !path.rect && path.type === 'freehand') {
+          detectLocalizedFreehandCorners(pts, cornerMask, closedFlag);
+        }
+        const cornerIndices: number[] = [];
+        for (let i = 0; i < cornerMask.length; i++) {
+          if (cornerMask[i]) cornerIndices.push(i);
+        }
         return {
           points: pts,
-          isClosed: isClosed || Boolean(path.rect || path.circle || path.type === 'fill_bucket'),
+          cornerIndices,
+          isClosed: closedFlag,
         };
       }
     }
   }
 
   const fallbackPts = path.points ? path.points.map((pt) => ({ ...pt })) : [{ x: 100, y: 100 }];
+  const closedFlag = Boolean(
+    path.rect || path.circle || path.type === 'fill_bucket' || path.d.trim().endsWith('Z')
+  );
+  const cornerMask = new Array<boolean>(fallbackPts.length).fill(false);
+  if (fallbackPts.length >= 3) {
+    for (let i = 1; i < fallbackPts.length - 1; i++) {
+      const v1 = { x: fallbackPts[i].x - fallbackPts[i - 1].x, y: fallbackPts[i].y - fallbackPts[i - 1].y };
+      const v2 = { x: fallbackPts[i + 1].x - fallbackPts[i].x, y: fallbackPts[i + 1].y - fallbackPts[i].y };
+      if (isSharpTurnVec(v1, v2)) cornerMask[i] = true;
+    }
+  }
+  const cornerIndices: number[] = [];
+  for (let i = 0; i < cornerMask.length; i++) {
+    if (cornerMask[i]) cornerIndices.push(i);
+  }
   return {
     points: fallbackPts,
-    isClosed: Boolean(path.rect || path.circle || path.type === 'fill_bucket' || path.d.trim().endsWith('Z')),
+    cornerIndices,
+    isClosed: closedFlag,
   };
+}
+
+/**
+ * Convertit n'importe quel VectorPath (d SVG absolu/relatif, rect, circle, polyline, freehand)
+ * en une liste dense de points 2D dans l'ordre du tracé.
+ */
+export function flattenVectorPathPoints(path: VectorPath): {
+  points: VectorPoint[];
+  isClosed: boolean;
+} {
+  const res = flattenVectorPathWithCorners(path);
+  return { points: res.points, isClosed: res.isClosed };
 }
 
 /**
@@ -277,9 +459,108 @@ export function resamplePointsByArcLength(
   return resampled;
 }
 
+function deduplicateCornerIndices(
+  points: VectorPoint[],
+  cornerIndices: number[],
+  isClosed: boolean
+): number[] {
+  if (cornerIndices.length === 0 || points.length === 0) return [];
+  const n = points.length;
+  const lastRawIdx = n - 1;
+  const skipDuplicateEnd =
+    isClosed && n > 3 && Math.hypot(points[lastRawIdx].x - points[0].x, points[lastRawIdx].y - points[0].y) <= 0.5;
+  const cleaned: number[] = [];
+  for (const idx of cornerIndices) {
+    if (idx < 0 || idx >= n) continue;
+    const mappedIdx = skipDuplicateEnd && idx === lastRawIdx ? 0 : idx;
+    if (!isClosed && (mappedIdx === 0 || mappedIdx === n - 1)) continue;
+    const pt = points[mappedIdx];
+    const tooClose = cleaned.some((cIdx) => {
+      const cp = points[cIdx];
+      return Math.hypot(cp.x - pt.x, cp.y - pt.y) < 1.2;
+    });
+    if (!tooClose) {
+      cleaned.push(mappedIdx);
+    }
+  }
+  return cleaned.sort((a, b) => a - b);
+}
+
+function resamplePointsPreservingCorners(
+  points: VectorPoint[],
+  cornerIndices: number[],
+  targetCount = DEFAULT_MORPH_SAMPLE_COUNT,
+  isClosed = false
+): { points: VectorPoint[]; cornerWeights: number[]; dedupCorners: number[] } {
+  const resampled = resamplePointsByArcLength(points, targetCount, isClosed);
+  const cornerWeights = new Array<number>(resampled.length).fill(0);
+  const dedupCorners = deduplicateCornerIndices(points, cornerIndices, isClosed);
+  if (dedupCorners.length === 0 || points.length < 2) {
+    return { points: resampled, cornerWeights, dedupCorners };
+  }
+
+  // Longueurs d'arc cumulées sur les points bruts pour épingler chaque coin au sommet échantillonné le plus proche
+  const work = [...points];
+  if (isClosed) {
+    const first = work[0];
+    const last = work[work.length - 1];
+    if (Math.hypot(last.x - first.x, last.y - first.y) > 0.25) {
+      work.push({ ...first });
+    }
+  }
+  const cumLengths: number[] = [0];
+  let totalLength = 0;
+  for (let i = 1; i < work.length; i++) {
+    totalLength += Math.hypot(work[i].x - work[i - 1].x, work[i].y - work[i - 1].y);
+    cumLengths.push(totalLength);
+  }
+  if (totalLength < 1e-4) {
+    return { points: resampled, cornerWeights, dedupCorners };
+  }
+
+  const denom = isClosed ? resampled.length : Math.max(1, resampled.length - 1);
+  const pinnedIndices = new Set<number>();
+
+  for (const cIdx of dedupCorners) {
+    const arcFrac = cumLengths[Math.min(cIdx, cumLengths.length - 1)] / totalLength;
+    let idealIdx = Math.round(arcFrac * denom);
+    if (isClosed) {
+      idealIdx = ((idealIdx % resampled.length) + resampled.length) % resampled.length;
+    } else {
+      idealIdx = Math.max(1, Math.min(resampled.length - 2, idealIdx));
+    }
+    if (pinnedIndices.has(idealIdx)) {
+      const candidates = [idealIdx + 1, idealIdx - 1, idealIdx + 2, idealIdx - 2];
+      const free = candidates.find((cand) => {
+        if (isClosed) {
+          const wc = ((cand % resampled.length) + resampled.length) % resampled.length;
+          return !pinnedIndices.has(wc);
+        }
+        return cand >= 1 && cand <= resampled.length - 2 && !pinnedIndices.has(cand);
+      });
+      if (free === undefined) continue;
+      idealIdx = isClosed ? ((free % resampled.length) + resampled.length) % resampled.length : free;
+    }
+    pinnedIndices.add(idealIdx);
+    const cp = points[cIdx];
+    resampled[idealIdx] = {
+      x: Math.round(cp.x * 100) / 100,
+      y: Math.round(cp.y * 100) / 100,
+    };
+    cornerWeights[idealIdx] = 1;
+  }
+
+  return { points: resampled, cornerWeights, dedupCorners };
+}
+
 function computeSubpathMeta(path: VectorPath, sampleCount: number): NormalizedSubpath {
-  const flat = flattenVectorPathPoints(path);
-  const resampled = resamplePointsByArcLength(flat.points, sampleCount, flat.isClosed);
+  const flat = flattenVectorPathWithCorners(path);
+  const { points: resampled, cornerWeights, dedupCorners } = resamplePointsPreservingCorners(
+    flat.points,
+    flat.cornerIndices,
+    sampleCount,
+    flat.isClosed
+  );
   let sx = 0;
   let sy = 0;
   let len = 0;
@@ -296,6 +577,9 @@ function computeSubpathMeta(path: VectorPath, sampleCount: number): NormalizedSu
   const isFillOnly = path.type === 'fill_bucket' || (hasNoStroke && hasFill);
   return {
     points: resampled,
+    cornerWeights,
+    rawPoints: flat.points,
+    rawCorners: dedupCorners,
     isClosed: flat.isClosed,
     isFillOnly,
     centroid: {
@@ -306,17 +590,13 @@ function computeSubpathMeta(path: VectorPath, sampleCount: number): NormalizedSu
   };
 }
 
-/**
- * Aligne l'ordre (et le point de départ pour les formes fermées) de `dstPts` sur `srcPts`
- * pour éliminer toute torsion / effet nœud papillon pendant le morphing.
- */
-export function alignTargetPointsForMorph(
+function findBestAlignmentTransform(
   srcPts: VectorPoint[],
   dstPts: VectorPoint[],
   isClosed: boolean
-): VectorPoint[] {
+): { bestShift: number; bestReversed: boolean } {
   const n = srcPts.length;
-  if (n === 0 || dstPts.length !== n) return dstPts;
+  if (n === 0 || dstPts.length !== n) return { bestShift: 0, bestReversed: false };
 
   if (!isClosed) {
     let costDirect = 0;
@@ -328,7 +608,7 @@ export function alignTargetPointsForMorph(
       costDirect += (s.x - df.x) * (s.x - df.x) + (s.y - df.y) * (s.y - df.y);
       costRev += (s.x - dr.x) * (s.x - dr.x) + (s.y - dr.y) * (s.y - dr.y);
     }
-    return costRev < costDirect ? [...dstPts].reverse() : dstPts;
+    return { bestShift: 0, bestReversed: costRev < costDirect };
   }
 
   let bestCost = Infinity;
@@ -354,9 +634,236 @@ export function alignTargetPointsForMorph(
     }
   }
 
-  const base = bestReversed ? reversedDst : dstPts;
+  return { bestShift, bestReversed };
+}
+
+function applyAlignmentToArray<T>(arr: T[], bestShift: number, bestReversed: boolean): T[] {
+  const base = bestReversed ? [...arr].reverse() : arr;
   if (bestShift === 0) return base;
   return [...base.slice(bestShift), ...base.slice(0, bestShift)];
+}
+
+/**
+ * Aligne l'ordre (et le point de départ pour les formes fermées) de `dstPts` sur `srcPts`
+ * pour éliminer toute torsion / effet nœud papillon pendant le morphing.
+ */
+export function alignTargetPointsForMorph(
+  srcPts: VectorPoint[],
+  dstPts: VectorPoint[],
+  isClosed: boolean
+): VectorPoint[] {
+  const n = srcPts.length;
+  if (n === 0 || dstPts.length !== n) return dstPts;
+  const { bestShift, bestReversed } = findBestAlignmentTransform(srcPts, dstPts, isClosed);
+  return applyAlignmentToArray(dstPts, bestShift, bestReversed);
+}
+
+function measurePolylineLength(pts: VectorPoint[]): number {
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    acc += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+  }
+  return acc;
+}
+
+function distributeSegmentCounts(
+  segsA: VectorPoint[][],
+  segsB: VectorPoint[][],
+  totalSamples: number,
+  isClosed: boolean
+): number[] {
+  const k = segsA.length;
+  const totalLenA = Math.max(1e-4, segsA.reduce((s, seg) => s + measurePolylineLength(seg), 0));
+  const totalLenB = Math.max(1e-4, segsB.reduce((s, seg) => s + measurePolylineLength(seg), 0));
+  const weights = segsA.map((seg, i) => {
+    const fA = measurePolylineLength(seg) / totalLenA;
+    const fB = measurePolylineLength(segsB[i]) / totalLenB;
+    return Math.max(0.02, (fA + fB) * 0.5);
+  });
+  const weightSum = weights.reduce((a, b) => a + b, 0);
+
+  // Chaque segment j contribue `stepCount[j]` intervalles (point de fin partagé avec le suivant)
+  const targetSteps = isClosed ? totalSamples : totalSamples - 1;
+  if (targetSteps < k) return [];
+
+  const steps = weights.map((w) => Math.max(1, Math.floor((w / weightSum) * targetSteps)));
+  let assigned = steps.reduce((a, b) => a + b, 0);
+  while (assigned < targetSteps) {
+    let bestIdx = 0;
+    let bestErr = -Infinity;
+    for (let i = 0; i < k; i++) {
+      const ideal = (weights[i] / weightSum) * targetSteps;
+      const err = ideal - steps[i];
+      if (err > bestErr) {
+        bestErr = err;
+        bestIdx = i;
+      }
+    }
+    steps[bestIdx]++;
+    assigned++;
+  }
+  while (assigned > targetSteps) {
+    let bestIdx = -1;
+    let worstExcess = -Infinity;
+    for (let i = 0; i < k; i++) {
+      if (steps[i] <= 1) continue;
+      const ideal = (weights[i] / weightSum) * targetSteps;
+      const excess = steps[i] - ideal;
+      if (excess > worstExcess) {
+        worstExcess = excess;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx < 0) break;
+    steps[bestIdx]--;
+    assigned--;
+  }
+  return steps;
+}
+
+function tryBuildCornerMatchedResampling(
+  metaA: NormalizedSubpath,
+  metaB: NormalizedSubpath,
+  bestReversed: boolean,
+  sampleCount: number
+): {
+  srcPts: VectorPoint[];
+  dstPts: VectorPoint[];
+  srcWeights: number[];
+  dstWeights: number[];
+} | null {
+  if (metaA.isClosed !== metaB.isClosed) return null;
+  const cornersA = metaA.rawCorners;
+  if (cornersA.length === 0 || cornersA.length !== metaB.rawCorners.length) return null;
+
+  const isClosed = metaA.isClosed;
+
+  if (!isClosed) {
+    const rawPtsB = bestReversed ? [...metaB.rawPoints].reverse() : metaB.rawPoints;
+    const rawCornersB = bestReversed
+      ? metaB.rawCorners.map((idx) => metaB.rawPoints.length - 1 - idx).reverse()
+      : metaB.rawCorners;
+
+    const boundsA = [0, ...cornersA, metaA.rawPoints.length - 1];
+    const boundsB = [0, ...rawCornersB, rawPtsB.length - 1];
+    const segsA: VectorPoint[][] = [];
+    const segsB: VectorPoint[][] = [];
+    for (let i = 0; i < boundsA.length - 1; i++) {
+      const aSeg = metaA.rawPoints.slice(boundsA[i], boundsA[i + 1] + 1);
+      const bSeg = rawPtsB.slice(boundsB[i], boundsB[i + 1] + 1);
+      if (aSeg.length < 2 || bSeg.length < 2) return null;
+      segsA.push(aSeg);
+      segsB.push(bSeg);
+    }
+    const steps = distributeSegmentCounts(segsA, segsB, sampleCount, false);
+    if (steps.length !== segsA.length) return null;
+
+    const srcPts: VectorPoint[] = [];
+    const dstPts: VectorPoint[] = [];
+    const srcWeights: number[] = [];
+    const dstWeights: number[] = [];
+
+    for (let i = 0; i < segsA.length; i++) {
+      const subA = resamplePointsByArcLength(segsA[i], steps[i] + 1, false);
+      const subB = resamplePointsByArcLength(segsB[i], steps[i] + 1, false);
+      const limit = i === segsA.length - 1 ? subA.length : subA.length - 1;
+      for (let j = 0; j < limit; j++) {
+        srcPts.push(subA[j]);
+        dstPts.push(subB[j]);
+        const isInteriorCorner = i > 0 && j === 0;
+        srcWeights.push(isInteriorCorner ? 1 : 0);
+        dstWeights.push(isInteriorCorner ? 1 : 0);
+      }
+    }
+    return srcPts.length === sampleCount ? { srcPts, dstPts, srcWeights, dstWeights } : null;
+  }
+
+  // Contour fermé avec au moins 2 coins correspondants (carrés, rectangles, polygones...)
+  if (cornersA.length < 2) return null;
+  const trimA =
+    metaA.rawPoints.length > 3 &&
+    Math.hypot(
+      metaA.rawPoints[metaA.rawPoints.length - 1].x - metaA.rawPoints[0].x,
+      metaA.rawPoints[metaA.rawPoints.length - 1].y - metaA.rawPoints[0].y
+    ) <= 0.5
+      ? metaA.rawPoints.slice(0, -1)
+      : metaA.rawPoints;
+
+  let trimB =
+    metaB.rawPoints.length > 3 &&
+    Math.hypot(
+      metaB.rawPoints[metaB.rawPoints.length - 1].x - metaB.rawPoints[0].x,
+      metaB.rawPoints[metaB.rawPoints.length - 1].y - metaB.rawPoints[0].y
+    ) <= 0.5
+      ? metaB.rawPoints.slice(0, -1)
+      : metaB.rawPoints;
+
+  let cornersB = metaB.rawCorners.filter((c) => c < trimB.length);
+  if (bestReversed) {
+    trimB = [...trimB].reverse();
+    cornersB = cornersB.map((idx) => trimB.length - 1 - idx).sort((a, b) => a - b);
+  }
+  if (cornersB.length !== cornersA.length) return null;
+
+  const k = cornersA.length;
+  let bestCornerShift = 0;
+  let bestCornerCost = Infinity;
+  for (let shift = 0; shift < k; shift++) {
+    let cost = 0;
+    for (let i = 0; i < k; i++) {
+      const pA = trimA[cornersA[i]];
+      const pB = trimB[cornersB[(i + shift) % k]];
+      cost += (pA.x - pB.x) * (pA.x - pB.x) + (pA.y - pB.y) * (pA.y - pB.y);
+    }
+    if (cost < bestCornerCost) {
+      bestCornerCost = cost;
+      bestCornerShift = shift;
+    }
+  }
+  const alignedCornersB = [...cornersB.slice(bestCornerShift), ...cornersB.slice(0, bestCornerShift)];
+
+  const extractCyclicSegment = (pts: VectorPoint[], startIdx: number, endIdx: number): VectorPoint[] => {
+    const out: VectorPoint[] = [pts[startIdx]];
+    let idx = startIdx;
+    let guard = 0;
+    while (idx !== endIdx && guard <= pts.length) {
+      idx = (idx + 1) % pts.length;
+      out.push(pts[idx]);
+      guard++;
+    }
+    return out;
+  };
+
+  const segsA: VectorPoint[][] = [];
+  const segsB: VectorPoint[][] = [];
+  for (let i = 0; i < k; i++) {
+    const aSeg = extractCyclicSegment(trimA, cornersA[i], cornersA[(i + 1) % k]);
+    const bSeg = extractCyclicSegment(trimB, alignedCornersB[i], alignedCornersB[(i + 1) % k]);
+    if (aSeg.length < 2 || bSeg.length < 2) return null;
+    segsA.push(aSeg);
+    segsB.push(bSeg);
+  }
+
+  const steps = distributeSegmentCounts(segsA, segsB, sampleCount, true);
+  if (steps.length !== k) return null;
+
+  const srcPts: VectorPoint[] = [];
+  const dstPts: VectorPoint[] = [];
+  const srcWeights: number[] = [];
+  const dstWeights: number[] = [];
+
+  for (let i = 0; i < k; i++) {
+    const subA = resamplePointsByArcLength(segsA[i], steps[i] + 1, false);
+    const subB = resamplePointsByArcLength(segsB[i], steps[i] + 1, false);
+    for (let j = 0; j < subA.length - 1; j++) {
+      srcPts.push(subA[j]);
+      dstPts.push(subB[j]);
+      srcWeights.push(j === 0 ? 1 : 0);
+      dstWeights.push(j === 0 ? 1 : 0);
+    }
+  }
+
+  return srcPts.length === sampleCount ? { srcPts, dstPts, srcWeights, dstWeights } : null;
 }
 
 function buildPreparedMorphPairs(
@@ -423,11 +930,29 @@ function buildPreparedMorphPairs(
     const itemA = metaA[idxA];
     const itemB = metaB[idxB];
     const isClosed = itemA.meta.isClosed && itemB.meta.isClosed;
-    const alignedDst = alignTargetPointsForMorph(
+    const alignAnyClosed = itemA.meta.isClosed || itemB.meta.isClosed;
+    const { bestShift, bestReversed } = findBestAlignmentTransform(
       itemA.meta.points,
       itemB.meta.points,
-      itemA.meta.isClosed || itemB.meta.isClosed
+      alignAnyClosed
     );
+
+    const cornerMatched = tryBuildCornerMatchedResampling(
+      itemA.meta,
+      itemB.meta,
+      bestReversed,
+      sampleCount
+    );
+
+    const srcPts = cornerMatched ? cornerMatched.srcPts : itemA.meta.points;
+    const dstPts = cornerMatched
+      ? cornerMatched.dstPts
+      : applyAlignmentToArray(itemB.meta.points, bestShift, bestReversed);
+    const srcCornerWeights = cornerMatched ? cornerMatched.srcWeights : itemA.meta.cornerWeights;
+    const dstCornerWeights = cornerMatched
+      ? cornerMatched.dstWeights
+      : applyAlignmentToArray(itemB.meta.cornerWeights, bestShift, bestReversed);
+
     const preferPolyline =
       (itemA.path.type === 'polyline' || itemA.path.type === 'straight') &&
       (itemB.path.type === 'polyline' || itemB.path.type === 'straight');
@@ -438,8 +963,10 @@ function buildPreparedMorphPairs(
       kind: 'pair',
       srcPath: itemA.path,
       dstPath: itemB.path,
-      srcPts: itemA.meta.points,
-      dstPts: alignedDst,
+      srcPts,
+      dstPts,
+      srcCornerWeights,
+      dstCornerWeights,
       isClosed,
       preferPolyline,
       preserveFillType,
@@ -455,6 +982,8 @@ function buildPreparedMorphPairs(
       srcPath: itemA.path,
       srcPts: itemA.meta.points,
       dstPts: itemA.meta.points.map(() => ({ ...itemA.meta.centroid })),
+      srcCornerWeights: itemA.meta.cornerWeights,
+      dstCornerWeights: itemA.meta.cornerWeights,
       isClosed: itemA.meta.isClosed,
       preferPolyline: itemA.path.type === 'polyline' || itemA.path.type === 'straight',
       preserveFillType: itemA.path.type === 'fill_bucket',
@@ -469,6 +998,8 @@ function buildPreparedMorphPairs(
       dstPath: itemB.path,
       srcPts: itemB.meta.points.map(() => ({ ...itemB.meta.centroid })),
       dstPts: itemB.meta.points,
+      srcCornerWeights: itemB.meta.cornerWeights,
+      dstCornerWeights: itemB.meta.cornerWeights,
       isClosed: itemB.meta.isClosed,
       preferPolyline: itemB.path.type === 'polyline' || itemB.path.type === 'straight',
       preserveFillType: itemB.path.type === 'fill_bucket',
@@ -713,12 +1244,19 @@ export function interpolateMorphPaths(
     const wB = baseDst?.strokeWidth ?? 0;
     const strokeWidth = bothNoStroke ? 0 : Math.max(0, Math.round((wA + (wB - wA) * safeT) * 100) / 100);
 
+    const cornerWeights = new Array<number>(pts.length);
+    for (let i = 0; i < pts.length; i++) {
+      const wa = item.srcCornerWeights[i] ?? 0;
+      const wb = item.dstCornerWeights[i] ?? 0;
+      cornerWeights[i] = wa + (wb - wa) * safeT;
+    }
+
     const d =
       item.preferPolyline && pts.length === 2
         ? generateLinePath(pts[0], pts[1])
         : item.preferPolyline
         ? pointsToPolylinePath(pts, item.isClosed)
-        : pointsToSmoothPath(pts, item.isClosed);
+        : pointsToHybridMorphPath(pts, cornerWeights, item.isClosed);
 
     const refPath = baseSrc || baseDst!;
     out.push({

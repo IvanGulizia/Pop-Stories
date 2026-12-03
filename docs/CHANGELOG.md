@@ -1,3 +1,20 @@
+## [Phase 10.54 — Préservation d'Angles en Morphing, Auto-Clé de Forme en Timeline Avancée & Raccourci `V`] - 2026-12-02
+### Ajouté & Corrigé
+- **Préservation continue des angles pendant le morphing de traits (`vectorDrawing.ts`, `strokeMorphSolver.ts`, `strokeMorphing.test.ts`)** :
+  - Détection structurelle des sommets d'angle (`L`, rectangles à `cornerRadius = 0`, polygones `fill_bucket`, rebroussements localisés en tracé libre) lors de `flattenVectorPathWithCorners` et passage à `DEFAULT_MORPH_SAMPLE_COUNT = 64`.
+  - Épinglage des sommets d'angle et appariement par sous-segments entre coins correspondants (`tryBuildCornerMatchedResampling`) pour ne plus chanfreiner ni couper les sommets, combiné au constructeur hybride `pointsToHybridMorphPath` qui garde les coins nets (`L`) tout en interpolant en douceur les transitions mixtes angle ↔ courbe sans aucun saut à `t = 0` ou `t = 1`.
+- **Auto-« Redessiner cette clé » en Timeline Avancée (`advancedTimelineSolver.ts`, `DrawingCanvas.tsx`)** :
+  - Ajout de `resolveDrawingMorphContext` : dès qu'un outil de dessin, remplissage ou gomme est utilisé en mode Timeline Avancée (`Auto-Key` actif) à `t > 0` ou sur un calque possédant déjà des clés de forme, la modification s'enregistre directement sur la clé de forme courante sans nécessiter le bouton manuel *Redessiner cette clé* (tout en conservant l'édition directe du dessin de base à `t = 0` sans morphing).
+  - Suppression de la disparition prématurée du dessin à la simple sélection d'un outil : le calque reste visible normalement jusqu'au tracé effectif (atténuation à 25 % uniquement pendant le glisser d'un remplacement).
+- **Raccourci `V` en mode Dessin (`DrawingCanvas.tsx`, `DrawingToolGrid.tsx`)** :
+  - Appuyer sur `V` (hors saisie texte) active immédiatement l'outil `Sélect` et annule toute polyligne en cours.
+
+## [Phase 10.53 — Correctif Définitif SVG iPad / Safari / WebKit (`sanitizeSvgPathForWebKit`)] - 2026-12-02
+### Corrigé
+- **Assainissement des tracés SVG pour CoreGraphics / WebKit (`vectorDrawing.ts`, `LayeredSvgPaths.tsx`, `EntityMiniPreview.tsx`, `FlipbookPreviewModal.tsx`, `DrawingCanvas.tsx`, `Scene.tsx`, `ParticleEditorModal.tsx`, `ParticleInspectorSummary.tsx`, `CustomShape.tsx`)** :
+  - Correction de la cause racine des fentes/coupures blanches horizontales et verticales sur Safari et Chrome pour iPadOS : remplacement des segments quadratiques (`Q`/`T`) colinéaires ou à tangente nulle (fréquents sur les traits horizontaux/verticaux tracés au doigt ou au stylet) par des segments `L` géométriquement équivalents (avec préservation d'extremum sur rebroussements à 180°) et fusion des `L` colinéaires consécutifs, à la fois à la génération (`pointsToSmoothPath`) et au rendu sur tout projet existant via un cache `sanitizeSvgPathForWebKit`.
+  - Suppression des attributs problématiques ajoutés précédemment (`vectorEffect="non-scaling-stroke"` qui cassait la proportionnalité de l'épaisseur des traits sur les miniatures et objets redimensionnés, et `transform: translateZ(0)` imbriqué sur `<svg>` qui forçait un re-rastering flou/découpé sous `motion.div`).
+
 ## [Phase 10.52 — Correctif Capteurs `trigger_only`, Zones Décalées Hors Collider & Morphing Formes Fermées / Courbe & Longueur] - 2026-12-01
 ### Ajouté & Corrigé
 - **Correctif `driven_animation` sur cibles `trigger_only` (« Capteur ») (`matterPhysicsEngine.ts`, `drivenAnimationSolver.ts`, `DrivenAnimationBehaviorControls.tsx`, `HitboxColliderCard.tsx`)** :

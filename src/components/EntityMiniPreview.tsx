@@ -1,5 +1,6 @@
 import React from 'react';
 import { Entity, EntityType, EntityState, VectorPath } from '../types';
+import { sanitizeSvgPathForWebKit } from '../utils/vectorDrawing';
 
 interface EntityMiniPreviewProps {
   entity?: Entity;
@@ -33,17 +34,18 @@ export function EntityMiniPreview({
         className={`flex items-center justify-center overflow-hidden shrink-0 ${className}`}
         style={{ width: size, height: size }}
       >
-        <svg viewBox="0 0 200 200" className="w-full h-full">
+        <svg viewBox="0 0 200 200" className="w-full h-full" shapeRendering="geometricPrecision">
           {!drawingLayers || drawingLayers.length === 0
             ? vectorPaths.map((p) => (
                 <path
                   key={p.id}
-                  d={p.d}
+                  d={sanitizeSvgPathForWebKit(p.d)}
                   stroke={p.stroke}
                   strokeWidth={p.strokeWidth || 3}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   fill={p.fill || 'none'}
+                  shapeRendering="geometricPrecision"
                 />
               ))
             : (() => {
@@ -60,12 +62,13 @@ export function EntityMiniPreview({
                       {layerPaths.map((p) => (
                         <path
                           key={p.id}
-                          d={p.d}
+                          d={sanitizeSvgPathForWebKit(p.d)}
                           stroke={p.stroke}
                           strokeWidth={p.strokeWidth || 3}
                           strokeLinecap="round"
                           strokeLinejoin="round"
                           fill={p.fill || 'none'}
+                          shapeRendering="geometricPrecision"
                         />
                       ))}
                     </g>

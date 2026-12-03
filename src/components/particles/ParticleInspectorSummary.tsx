@@ -15,6 +15,7 @@ import { EMPTY_LIST, EMPTY_RECORD, useSceneStore } from '../../store/useSceneSto
 import { remapPresetConfigSprites } from './ParticlePresetLibrary';
 import { ParticleOriginDraft } from './ParticleActionOriginSection';
 import { formatRoleLabel } from '../rulebook/ruleBookTypes';
+import { sanitizeSvgPathForWebKit } from '../../utils/vectorDrawing';
 
 interface QuickBurstPreset {
   label: string;
@@ -354,7 +355,7 @@ export const ParticleInspectorSummary: React.FC<ParticleInspectorSummaryProps> =
                   {preset.vectorPaths.map((p) => (
                     <path
                       key={p.id}
-                      d={p.d}
+                      d={sanitizeSvgPathForWebKit(p.d)}
                       stroke={p.stroke}
                       strokeWidth={p.strokeWidth}
                       fill={p.fill || 'none'}

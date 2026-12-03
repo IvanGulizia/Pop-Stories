@@ -344,6 +344,7 @@ export function CustomShape({ entity, style }: CustomShapeProps) {
             <svg
               viewBox="0 0 200 200"
               className="w-full h-full pointer-events-none overflow-visible"
+              shapeRendering="geometricPrecision"
             >
               <LayeredSvgPaths
                 paths={renderedVectorPaths}
@@ -365,6 +366,7 @@ export function CustomShape({ entity, style }: CustomShapeProps) {
             <svg
               viewBox="0 0 200 200"
               className="w-full h-full pointer-events-none overflow-visible"
+              shapeRendering="geometricPrecision"
             >
               <LayeredSvgPaths
                 paths={entity.vectorPaths}

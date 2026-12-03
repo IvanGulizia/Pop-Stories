@@ -19,6 +19,10 @@ import {
   clampSpawnRandomZone,
   computeRandomSpawnPosition,
 } from '../utils/spawnHelpers';
+import {
+  pointsToSmoothPath,
+  sanitizeSvgPathForWebKit,
+} from '../utils/vectorDrawing';
 
 function makePath(id: string): VectorPath {
   return {
@@ -304,3 +308,45 @@ describe('spawnHelpers (Random Spawn Full Canvas vs Zone)', () => {
     expect(pt1.y).toBeGreaterThan(400);
   });
 });
+
+describe('sanitizeSvgPathForWebKit (iPadOS / CoreGraphics SVG Path Hardening)', () => {
+  it('replaces axis-aligned collinear Q segments and coalesces collinear L segments without breaking curves', () => {
+    const raw =
+      'M 48 90 Q 50 90, 51 90 Q 52 90, 53 90 Q 54 90, 55 90 Q 60 95, 65 100';
+    const clean = sanitizeSvgPathForWebKit(raw);
+    expect(clean).not.toContain('Q 50 90');
+    expect(clean).not.toContain('Q 52 90');
+    expect(clean).not.toContain('Q 54 90');
+    // Collapses consecutive horizontal L segments into one L 55 90 while keeping curved/angled continuation
+    expect(clean).toBe('M 48 90 L 55 90 L 65 100');
+  });
+
+  it('eliminates zero-tangent start Q and vertical collinear Q runs in pointsToSmoothPath', () => {
+    const stroke = [
+      { x: 58.8, y: 144.6 },
+      { x: 58.8, y: 142.8 },
+      { x: 58.8, y: 141.0 },
+      { x: 58.8, y: 138.8 },
+      { x: 58.8, y: 135.8 },
+      { x: 64.0, y: 130.0 },
+    ];
+    const d = pointsToSmoothPath(stroke, false);
+    expect(d).toBe('M 58.8 144.6 L 58.8 137.3 Q 58.8 135.8, 61.4 132.9 L 64 130');
+  });
+
+  it('preserves 180-degree collinear foldback reach without degenerate Q segments', () => {
+    const foldback = 'M 126.8 128.8 Q 126.8 128.2, 126.8 128.6';
+    const clean = sanitizeSvgPathForWebKit(foldback);
+    expect(clean).not.toContain('Q ');
+    expect(clean).toBe('M 126.8 128.8 L 126.8 128.44 L 126.8 128.6');
+  });
+
+  it('preserves genuine non-collinear quadratic curves and closed paths', () => {
+    const curved = 'M 10 50 Q 50 10, 90 50 Q 130 90, 170 50';
+    expect(sanitizeSvgPathForWebKit(curved)).toBe(curved);
+
+    const closedCurve = 'M 40 90 Q 40 40, 90 40 Q 140 40, 140 90 Z';
+    expect(sanitizeSvgPathForWebKit(closedCurve)).toBe(closedCurve);
+  });
+});
+

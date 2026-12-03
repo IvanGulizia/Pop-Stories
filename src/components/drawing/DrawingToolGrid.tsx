@@ -51,7 +51,7 @@ export function DrawingToolGrid({
               ? 'bg-indigo-600 text-white font-bold shadow-2xs'
               : 'text-slate-600 hover:bg-slate-100'
           }`}
-          title="Sélection, déplacement & redimensionnement"
+          title="Sélection, déplacement & redimensionnement (V)"
         >
           <MousePointer className="w-3.5 h-3.5" />
           <span className="text-[9px]">Sélect</span>

@@ -1269,3 +1269,40 @@ export function applyAdvancedTimelineRuleControl(params: {
   }
   return rt;
 }
+
+export function resolveDrawingMorphContext(params: {
+  isAdvancedTimelineMode: boolean;
+  isMorphRedrawMode: boolean;
+  autoKeyEnabled: boolean;
+  playheadTimeSec: number;
+  hasCommitHandler: boolean;
+  activePose?: EvaluatedLayerPose;
+}): {
+  isAutoMorphDrawMode: boolean;
+  isMorphPathEditingMode: boolean;
+  activeLayerHasAnyMorph: boolean;
+  hasExactMorphKey: boolean;
+} {
+  if (!params.isAdvancedTimelineMode || !params.hasCommitHandler) {
+    return {
+      isAutoMorphDrawMode: false,
+      isMorphPathEditingMode: false,
+      activeLayerHasAnyMorph: false,
+      hasExactMorphKey: false,
+    };
+  }
+  const activeLayerHasAnyMorph = Boolean(params.activePose?.morphedPaths);
+  const hasExactMorphKey = Boolean(params.activePose?.hasMorphKeyframe);
+  const isPastOrigin = params.playheadTimeSec > KEYFRAME_TIME_SNAP_TOLERANCE_SEC;
+  const canAutoKey = params.autoKeyEnabled || hasExactMorphKey;
+
+  return {
+    isAutoMorphDrawMode:
+      params.isMorphRedrawMode || (canAutoKey && (isPastOrigin || activeLayerHasAnyMorph)),
+    isMorphPathEditingMode:
+      params.isMorphRedrawMode || (canAutoKey && activeLayerHasAnyMorph),
+    activeLayerHasAnyMorph,
+    hasExactMorphKey,
+  };
+}
+

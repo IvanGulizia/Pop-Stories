@@ -92,6 +92,7 @@ import {
   erasePathsAtPoint,
   eraseWholeStrokesAtPoint,
   findPathStrokeAtPoint,
+  sanitizeSvgPathForWebKit,
 } from '../utils/vectorDrawing';
 import { getChildAttachmentPinWorld } from '../store/parentingHelpers';
 
@@ -663,7 +664,7 @@ export function Scene({ onOpenCreateModal }: SceneProps) {
         {paths.map((p: any, idx: number) => (
           <path
             key={p.id || idx}
-            d={p.d}
+            d={sanitizeSvgPathForWebKit(p.d)}
             stroke={p.stroke || (isCollider ? '#f97316' : '#6366f1')}
             strokeWidth={p.strokeWidth || 4}
             strokeDasharray={isCollider && !isPlayMode ? '6 4' : undefined}
