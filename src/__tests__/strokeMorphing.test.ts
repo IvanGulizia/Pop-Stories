@@ -547,5 +547,157 @@ describe('Stroke Morphing (Prosopopus-style vector interpolation)', () => {
       }).isAutoMorphDrawMode
     ).toBe(false);
   });
+
+  it('detects all corners on dense smoothed freehand/lasso contours, handles asymmetric corner counts elastically, and maintains sub-pixel continuity near t=0/t=1', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const { flattenVectorPathWithCorners } = await import('../utils/strokeMorphSolver');
+    const { distToSegment } = await import('../utils/vectorDrawing');
+
+    // 1. Véritable projet utilisateur (Lasso Plein ~510 pts, 5 sommets nets 45°-134°)
+    const rawJson = fs.readFileSync(
+      path.resolve(process.cwd(), 'public/assets/aistudio/test-morph_283b553a.json'),
+      'utf8'
+    );
+    const project = JSON.parse(rawJson);
+    const kfs = project.entities['custom-mx7i5no8'].states.state_1.advancedTimeline.tracks[0].keyframes;
+    const flat0 = flattenVectorPathWithCorners(kfs[0].morphPaths[0]);
+    const flat1 = flattenVectorPathWithCorners(kfs[1].morphPaths[0]);
+    expect(flat0.cornerIndices).toHaveLength(5);
+    expect(flat1.cornerIndices).toHaveLength(5);
+
+    const morphNearEnd = interpolateMorphPaths(kfs[0].morphPaths, kfs[1].morphPaths, 0.9995, 'linear')[0];
+    expect((morphNearEnd.points || []).length).toBeGreaterThanOrEqual(160);
+
+    // Chaque sommet net de KF1 doit rester un sommet L exact dans morphNearEnd.d
+    for (const ci of flat1.cornerIndices) {
+      const targetPt = flat1.points[ci];
+      const closest = (morphNearEnd.points || []).reduce((best, pt) =>
+        Math.hypot(pt.x - targetPt.x, pt.y - targetPt.y) < Math.hypot(best.x - targetPt.x, best.y - targetPt.y)
+          ? pt
+          : best
+      );
+      expect(Math.hypot(closest.x - targetPt.x, closest.y - targetPt.y)).toBeLessThan(0.15);
+      const isSharpVertex =
+        morphNearEnd.d.includes(`L ${closest.x} ${closest.y}`) ||
+        morphNearEnd.d.startsWith(`M ${closest.x} ${closest.y}`);
+      expect(isSharpVertex).toBe(true);
+    }
+
+    // Distance perpendiculaire maximale au contour réel de KF1 < 0.2px (aucun claquement sur la dernière frame)
+    const maxSegDist = Math.max(
+      ...(morphNearEnd.points || []).map((pt) => {
+        let best = Infinity;
+        for (let i = 0; i < flat1.points.length; i++) {
+          const a = flat1.points[i];
+          const b = flat1.points[(i + 1) % flat1.points.length];
+          best = Math.min(best, distToSegment(pt, a, b));
+        }
+        return best;
+      })
+    );
+    expect(maxSegDist).toBeLessThan(0.2);
+
+    // 2. Appariement élastique : 4 coins d'un côté -> 3 coins de l'autre (un coin adouci en courbe)
+    const densifySegment = (pts: { x: number; y: number }[], perEdge = 16) => {
+      const out: { x: number; y: number }[] = [];
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i];
+        const b = pts[(i + 1) % pts.length];
+        for (let s = 0; s < perEdge; s++) {
+          const frac = s / perEdge;
+          out.push({ x: a.x + (b.x - a.x) * frac, y: a.y + (b.y - a.y) * frac });
+        }
+      }
+      return out;
+    };
+    const fourCornerFreehandPts = densifySegment([
+      { x: 40, y: 40 },
+      { x: 160, y: 40 },
+      { x: 160, y: 160 },
+      { x: 40, y: 160 },
+    ]);
+    // Remplacer le coin bas-droit (160,160) par un congé r=60 tangent-continu tout en gardant les 3 autres coins nets
+    const threeCornerPts: { x: number; y: number }[] = [];
+    for (let i = 0; i < 16; i++) threeCornerPts.push({ x: 40 + (120 * i) / 16, y: 40 });
+    for (let i = 0; i < 8; i++) threeCornerPts.push({ x: 160, y: 40 + (60 * i) / 8 });
+    for (let i = 0; i <= 16; i++) {
+      const a = (Math.PI / 2) * (i / 16);
+      threeCornerPts.push({ x: 100 + 60 * Math.cos(a), y: 100 + 60 * Math.sin(a) });
+    }
+    for (let i = 1; i < 8; i++) threeCornerPts.push({ x: 100 - (60 * i) / 8, y: 160 });
+    for (let i = 0; i < 16; i++) threeCornerPts.push({ x: 40, y: 160 - (120 * i) / 16 });
+
+    const quadSmoothA: VectorPath = {
+      id: 'quad-free-a',
+      type: 'freehand',
+      d: pointsToSmoothPath(fourCornerFreehandPts, true),
+      points: fourCornerFreehandPts,
+      stroke: '#000000',
+      strokeWidth: 4,
+      fill: '#fde68a',
+    };
+    const roundCornerB: VectorPath = {
+      id: 'quad-free-b',
+      type: 'freehand',
+      d: pointsToSmoothPath(threeCornerPts, true),
+      points: threeCornerPts,
+      stroke: '#000000',
+      strokeWidth: 4,
+      fill: '#fde68a',
+    };
+    const flatQuadA = flattenVectorPathWithCorners(quadSmoothA);
+    const flatRoundB = flattenVectorPathWithCorners(roundCornerB);
+    expect(flatQuadA.cornerIndices.length).toBe(4);
+    expect(flatRoundB.cornerIndices.length).toBe(3);
+
+    const asymMid = interpolateMorphPaths([quadSmoothA], [roundCornerB], 0.5)[0];
+    // Les 3 coins communs (sommets exacts des tracés lissés ~40.94 / 159.06) restent des sommets M/L nets
+    expect(asymMid.d).toContain('40.94 40.94');
+    expect(asymMid.d).toContain('159.06 40.94');
+    expect(asymMid.d).toContain('40.94 159.06');
+    // Doit contenir à la fois L (coins préservés) et Q (congé arrondi)
+    expect(asymMid.d).toContain('L ');
+    expect(asymMid.d).toContain('Q ');
+
+    // 3. Cercle (0 coin) -> Carré (4 coins) : lisse près de 0, net près de 1 sans perte du coin d'origine
+    const circleA: VectorPath = {
+      id: 'c-zero',
+      type: 'circle',
+      d: '',
+      circle: { cx: 100, cy: 100, r: 45 },
+      stroke: '#000000',
+      strokeWidth: 4,
+      fill: 'none',
+    };
+    const squareB: VectorPath = {
+      id: 'sq-four',
+      type: 'rectangle',
+      d: '',
+      rect: { x: 55, y: 55, width: 90, height: 90, cornerRadius: 0 },
+      stroke: '#000000',
+      strokeWidth: 4,
+      fill: 'none',
+    };
+    const nearSquare = interpolateMorphPaths([circleA], [squareB], 0.99)[0];
+    for (const target of [
+      { x: 55, y: 55 },
+      { x: 145, y: 55 },
+      { x: 145, y: 145 },
+      { x: 55, y: 145 },
+    ]) {
+      const closest = (nearSquare.points || []).reduce((best, pt) =>
+        Math.hypot(pt.x - target.x, pt.y - target.y) < Math.hypot(best.x - target.x, best.y - target.y)
+          ? pt
+          : best
+      );
+      expect(Math.hypot(closest.x - target.x, closest.y - target.y)).toBeLessThan(0.25);
+      expect(
+        nearSquare.d.includes(`L ${closest.x} ${closest.y}`) ||
+          nearSquare.d.startsWith(`M ${closest.x} ${closest.y}`)
+      ).toBe(true);
+    }
+  });
 });
+
 

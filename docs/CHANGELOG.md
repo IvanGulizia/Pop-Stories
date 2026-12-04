@@ -1,3 +1,13 @@
+## [Phase 10.55 — Correctif Définitif Morphing d'Angles (Détection Arc-Length, DP Élastique & Résolution Adaptative)] - 2026-12-03
+### Corrigé & Amélioré
+- **Détection géométrique de coins invariante à la densité (`strokeMorphSolver.ts`)** :
+  - Suppression du plafond `maxSteps = 10` dans `detectLocalizedFreehandCorners` au profit d'une évaluation curviligne directe (`samplePointAtArcDistance`, `measureTurnAngleAtArc`) et d'une ligne de base mesurée sur la géométrie réelle (`±2.15 R`), combinées à des subdivisions paires `Q` (`2/4/6/8`) pour capturer avec précision les sommets `~38°–135°` sur les tracés denses `Lasso` / `Crayon` / `Pot`.
+- **Appariement élastique des coins (`buildCornerAlignedMorphPair`)** :
+  - Remplacement de l'appariement strict `cornersA.length === cornersB.length` par une programmation dynamique ordonnée gérant les différences de nombre de coins, les contours à 1 coin et les transitions mixtes (`Cercle ↔ Carré`) sans relâchement des coins correspondants.
+- **Échantillonnage adaptatif haute fidélité (`computeAdaptiveMorphSampleCount`, `48 -> 64..192 pts`)** :
+  - Élimination du saut visuel juste avant les keyframes (`t → 0+` et `t → 1-`) grâce à une densité adaptative jusqu'à 192 sommets (~2,4 px d'espacement) tout en conservant 60 FPS via une signature d'alignement 48 points et le cache `WeakMap`.
+  - Validé sur la suite complète `src/__tests__/strokeMorphing.test.ts` (incluant régression réelle sur `test-morph_283b553a.json`, 229 tests au vert).
+
 ## [Phase 10.54 — Préservation d'Angles en Morphing, Auto-Clé de Forme en Timeline Avancée & Raccourci `V`] - 2026-12-02
 ### Ajouté & Corrigé
 - **Préservation continue des angles pendant le morphing de traits (`vectorDrawing.ts`, `strokeMorphSolver.ts`, `strokeMorphing.test.ts`)** :
