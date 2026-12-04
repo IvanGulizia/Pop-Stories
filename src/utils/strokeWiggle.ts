@@ -346,7 +346,8 @@ export function buildWiggledPathVariants(
 ): VectorPath[][] {
   if (!paths || paths.length === 0) return [];
   const amplitude = Math.max(0, Math.min(15, config.amplitude ?? 2.2));
-  const frameCount = Math.max(2, Math.min(6, Math.round(config.frameCount || 4)));
+  const rawFrameCount = Number.isFinite(config.frameCount) ? config.frameCount : 4;
+  const frameCount = Math.max(1, Math.min(6, Math.round(rawFrameCount)));
   const detail = config.detail || 'medium';
   const affectFill = config.affectFill !== false;
   const smoothness = Math.max(0, Math.min(1, config.smoothness ?? 0.75));

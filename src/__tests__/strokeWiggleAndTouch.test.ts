@@ -62,6 +62,29 @@ describe('strokeWiggle (Boiling Lines)', () => {
     expect(v1[0][2].d).not.toEqual(v1[1][2].d);
   });
 
+  it('supports frameCount = 1 for static single-frame wiggled deformation', () => {
+    const single = buildWiggledPathVariants(samplePaths, {
+      amplitude: 3,
+      frameCount: 1,
+      detail: 'medium',
+      affectFill: true,
+      seed: 12,
+    });
+    const multi = buildWiggledPathVariants(samplePaths, {
+      amplitude: 3,
+      frameCount: 4,
+      detail: 'medium',
+      affectFill: true,
+      seed: 12,
+    });
+
+    expect(single).toHaveLength(1);
+    expect(single[0][0].d).not.toEqual(samplePaths[0].d);
+    expect(single[0][1].d).not.toEqual(samplePaths[1].d);
+    // Slot 0 matches multi-frame slot 0 deterministically for identical seed
+    expect(single[0]).toEqual(multi[0]);
+  });
+
   it('keeps closed shapes closed (Z) and preserves styling attributes', () => {
     const variants = buildWiggledPathVariants(samplePaths, {
       amplitude: 3,

@@ -638,8 +638,8 @@ export interface JiggleBehaviorConfig extends BaseBehaviorConfig {
 export interface StrokeWiggleBehaviorConfig extends BaseBehaviorConfig {
   type: 'stroke_wiggle';
   amplitude: number;              // Amplitude de tremblement en unités SVG 0..15 (défaut 2.2)
-  fps: number;                    // Vitesse de cycle des traits 1..24 Hz (défaut 6)
-  frameCount: number;             // Nombre de variantes pré-calculées en boucle 2..6 (défaut 4)
+  fps: number;                    // Vitesse de cycle des traits 0..24 Hz (0 = statique, défaut 6)
+  frameCount: number;             // Nombre de variantes pré-calculées en boucle 1..6 (1 = figé, défaut 4)
   detail?: 'low' | 'medium' | 'high'; // Densité de subdivision des traits (défaut 'medium')
   segmentStep?: number;           // Longueur d'onde / espacement entre décalages en unités SVG (4..80)
   smoothness?: number;            // Lissage de l'onde le long du trait 0..1 (0 = anguleux, 1 = ondulé souple)

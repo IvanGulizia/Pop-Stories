@@ -1022,16 +1022,66 @@ export function StrokeWiggleBehaviorControls({
   const hasCustomStep = b.segmentStep !== undefined && b.segmentStep > 0;
   const hasVarBinding = Boolean(b.amplitudeVariableName || b.fpsVariableName);
 
+  const fpsVal = Math.max(0, Math.min(24, Math.round(b.fps ?? 6)));
+  const frameCountVal = Math.max(1, Math.min(6, Math.round(b.frameCount ?? 4)));
+  const isStatic = fpsVal === 0 || frameCountVal <= 1;
+
+  const lastActiveRef = React.useRef<{ fps: number; frameCount: number }>({
+    fps: fpsVal > 0 ? fpsVal : 6,
+    frameCount: frameCountVal > 1 ? frameCountVal : 4,
+  });
+  if (fpsVal > 0) lastActiveRef.current.fps = fpsVal;
+  if (frameCountVal > 1) lastActiveRef.current.frameCount = frameCountVal;
+
   return (
     <div className="space-y-1.5">
       <BehaviorSubSection
         title="Amplitude & Rythme"
         subtitle="Intensité, cadence FPS et boucles"
         icon={<Sparkles className="w-3.5 h-3.5 text-cyan-600" />}
-        summaryBadge={`${b.amplitude ?? 2.2}px • ${b.fps ?? 6}Hz`}
+        summaryBadge={isStatic ? `${b.amplitude ?? 2.2}px • Statique` : `${b.amplitude ?? 2.2}px • ${fpsVal}Hz`}
         persistKey={entityId ? `${entityId}:${b.id}:wiggle_rhythm` : undefined}
         defaultOpen={true}
       >
+      {/* Mode Animé / Statique */}
+      <div className="p-2 bg-white rounded-xl border border-slate-200 flex items-center justify-between gap-2">
+        <div>
+          <span className="font-bold text-slate-700 text-xs block">Mode</span>
+          <span className="text-[10px] text-slate-400 block">
+            {isStatic ? 'Déformation crayon figée' : 'Animation en boucle'}
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-lg shrink-0">
+          <button
+            type="button"
+            onClick={() =>
+              update({
+                fps: fpsVal > 0 ? fpsVal : lastActiveRef.current.fps || 6,
+                frameCount: frameCountVal > 1 ? frameCountVal : lastActiveRef.current.frameCount || 4,
+              })
+            }
+            className={`py-1 px-2.5 rounded-md text-[10px] font-bold cursor-pointer transition-all ${
+              !isStatic
+                ? 'bg-cyan-600 text-white shadow-2xs'
+                : 'text-slate-600 hover:bg-white/70'
+            }`}
+          >
+            Animé
+          </button>
+          <button
+            type="button"
+            onClick={() => update({ fps: 0 })}
+            className={`py-1 px-2.5 rounded-md text-[10px] font-bold cursor-pointer transition-all ${
+              isStatic
+                ? 'bg-cyan-600 text-white shadow-2xs'
+                : 'text-slate-600 hover:bg-white/70'
+            }`}
+          >
+            Statique
+          </button>
+        </div>
+      </div>
+
       {/* Amplitude */}
       <div className="p-2 bg-white rounded-xl border border-slate-200">
         <div className="flex justify-between items-center text-xs text-slate-700 mb-1">
@@ -1059,22 +1109,25 @@ export function StrokeWiggleBehaviorControls({
         <div className="flex justify-between items-center text-xs text-slate-700 mb-1">
           <div>
             <span className="font-bold">Rythme (FPS)</span>
-            <span className="text-[10px] text-slate-400 block">4–8 Hz recommandé pour un rendu crayonné naturel</span>
+            <span className="text-[10px] text-slate-400 block">
+              0 Hz = figé · 4–8 Hz = crayonné naturel
+            </span>
           </div>
           <EditableNumericValue
-            value={b.fps ?? 6}
+            value={fpsVal}
             unit="Hz"
             precision={0}
-            onChange={(val) => update({ fps: val })}
+            displayText={fpsVal === 0 ? '0 Hz (Statique)' : `${fpsVal} Hz`}
+            onChange={(val) => update({ fps: Math.max(0, Math.min(24, Math.round(val))) })}
             className="font-mono font-bold text-cyan-700 bg-cyan-50 px-1.5 py-0.5 rounded text-[11px] shrink-0"
           />
         </div>
         <input
           type="range"
-          min="1"
+          min="0"
           max="24"
           step="1"
-          value={Math.max(1, Math.min(24, b.fps ?? 6))}
+          value={fpsVal}
           onChange={(e) => update({ fps: parseInt(e.target.value, 10) })}
           className="w-full accent-cyan-600 cursor-pointer"
         />
@@ -1085,19 +1138,20 @@ export function StrokeWiggleBehaviorControls({
         <div className="flex justify-between items-center text-xs text-slate-700 mb-1">
           <span className="font-bold">Variantes en boucle</span>
           <EditableNumericValue
-            value={b.frameCount ?? 4}
-            unit="tracés"
+            value={frameCountVal}
+            unit={frameCountVal <= 1 ? 'tracé' : 'tracés'}
             precision={0}
-            onChange={(val) => update({ frameCount: val })}
+            displayText={frameCountVal <= 1 ? '1 tracé (Statique)' : `${frameCountVal} tracés`}
+            onChange={(val) => update({ frameCount: Math.max(1, Math.min(6, Math.round(val))) })}
             className="font-mono font-bold text-cyan-700 bg-cyan-50 px-1.5 py-0.5 rounded text-[11px]"
           />
         </div>
         <input
           type="range"
-          min="2"
+          min="1"
           max="6"
           step="1"
-          value={Math.max(2, Math.min(6, b.frameCount ?? 4))}
+          value={frameCountVal}
           onChange={(e) => update({ frameCount: parseInt(e.target.value, 10) })}
           className="w-full accent-cyan-600 cursor-pointer"
         />

@@ -150,7 +150,8 @@ export function CustomShape({ entity, style }: CustomShapeProps) {
   const rawEffectiveFps =
     (wiggleBehavior?.fps ?? 6) +
     (fpsVarName ? (fpsVarValue ?? 0) * (wiggleBehavior?.fpsVariableMultiplier ?? 1) : 0);
-  const effectiveWiggleFps = Math.max(1, Math.min(24, Math.round(rawEffectiveFps)));
+  const effectiveWiggleFps = Math.max(0, Math.min(24, Math.round(rawEffectiveFps)));
+  const isWiggleStaticByFps = effectiveWiggleFps <= 0;
 
   const isWiggleActive = Boolean(
     wiggleBehavior &&
@@ -163,7 +164,7 @@ export function CustomShape({ entity, style }: CustomShapeProps) {
     if (!isWiggleActive || !wiggleBehavior || !activeVectorPaths) return null;
     return buildWiggledPathVariants(activeVectorPaths, {
       amplitude: quantizedAmplitude,
-      frameCount: wiggleBehavior.frameCount,
+      frameCount: isWiggleStaticByFps ? 1 : wiggleBehavior.frameCount,
       detail: wiggleBehavior.detail,
       segmentStep: wiggleBehavior.segmentStep,
       smoothness: wiggleBehavior.smoothness,
@@ -177,6 +178,7 @@ export function CustomShape({ entity, style }: CustomShapeProps) {
     isWiggleActive,
     activeVectorPaths,
     quantizedAmplitude,
+    isWiggleStaticByFps,
     wiggleBehavior?.frameCount,
     wiggleBehavior?.detail,
     wiggleBehavior?.segmentStep,
@@ -191,12 +193,20 @@ export function CustomShape({ entity, style }: CustomShapeProps) {
 
   useEffect(() => {
     setWiggleSlot(0);
-    if (!isWiggleActive || !wiggleVariants || wiggleVariants.length <= 1 || !wiggleBehavior) return;
+    if (
+      !isWiggleActive ||
+      isWiggleStaticByFps ||
+      !wiggleVariants ||
+      wiggleVariants.length <= 1 ||
+      !wiggleBehavior
+    ) {
+      return;
+    }
     const timer = window.setInterval(() => {
       setWiggleSlot((prev) => (prev + 1) % wiggleVariants.length);
     }, Math.max(40, Math.round(1000 / effectiveWiggleFps)));
     return () => window.clearInterval(timer);
-  }, [isWiggleActive, wiggleVariants, effectiveWiggleFps]);
+  }, [isWiggleActive, isWiggleStaticByFps, wiggleVariants, effectiveWiggleFps]);
 
   const renderedVectorPaths =
     isWiggleActive && wiggleVariants && wiggleVariants.length > 0

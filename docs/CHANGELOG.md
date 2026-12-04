@@ -1,3 +1,10 @@
+## [Phase 10.56 — Mode Statique, `1 tracé` & `0 Hz` sur Wiggle des Traits] - 2026-12-04
+### Ajouté & Amélioré
+- **Mode Statique sur `stroke_wiggle` (`types/index.ts`, `strokeWiggle.ts`, `CustomShape.tsx`, `VisualAndSurvivalBehaviorControls.tsx`)** :
+  - Prise en charge de `frameCount = 1` (`1..6` dans `buildWiggledPathVariants`) et `fps = 0` Hz (`0..24` Hz dans `CustomShape.tsx`), appliquant une déformation crayon déterministe et fixe (sans boucle `setInterval` ni recalcul superflu).
+  - Ajout d'un sélecteur **Animé / Statique** dans `StrokeWiggleBehaviorControls`, élargissement des bornes des curseurs et saisies (`0 Hz` / `1 tracé`) et prise en charge dynamique si une variable `fpsVariableName` fait varier la fréquence depuis ou vers `0 Hz`.
+  - Test unitaire dédié ajouté dans `src/__tests__/strokeWiggleAndTouch.test.ts`.
+
 ## [Phase 10.55 — Correctif Définitif Morphing d'Angles (Détection Arc-Length, DP Élastique & Résolution Adaptative)] - 2026-12-03
 ### Corrigé & Amélioré
 - **Détection géométrique de coins invariante à la densité (`strokeMorphSolver.ts`)** :
